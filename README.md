@@ -29,7 +29,7 @@ These applications run on the published packages, outside this repository. One c
   - [Hickory Hollow Bakehouse](https://counter.potomac.solutions) ([source](https://github.com/potomac-solutions/counter)): order ahead from a bakery.
   - [Lakeside Paddle & Pedal](https://outfitter.potomac.solutions) ([source](https://github.com/potomac-solutions/outfitter)): kayak, board and bike rentals.
   - [Backbone Mountain Taxidermy](https://work-ticket.potomac.solutions) ([source](https://github.com/potomac-solutions/work-ticket)): jobs tracked by tag number.
-  - [Front Desk](https://potomac-solutions.github.io/front-desk/) ([source](https://github.com/potomac-solutions/front-desk)): one server for two businesses, the salon [Yough Valley Hair Co.](https://salon.potomac.solutions) and the [Pine Hollow Volunteer Fire Company](https://fire-company.potomac.solutions).
+  - [Front Desk](https://salon.potomac.solutions/) ([source](https://github.com/potomac-solutions/front-desk)): one server for two businesses, the salon [Yough Valley Hair Co.](https://salon.potomac.solutions) and the [Pine Hollow Volunteer Fire Company](https://fire-company.potomac.solutions).
   - [Old Depot Antiques](https://showroom.potomac.solutions) ([source](https://github.com/potomac-solutions/showroom)): one-of-a-kind stock, held or sold live.
   - [Hemlock Ridge Cinema 8](https://cinestack.potomac.solutions) ([source](https://github.com/potomac-solutions/CineStack)): seats chosen through `@zubra/actions`.
   - [Tailgate](https://tailgate.potomac.solutions) ([source](https://github.com/potomac-solutions/tailgate)): a farm-to-door market.

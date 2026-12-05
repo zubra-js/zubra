@@ -20,7 +20,7 @@ export const builtWith = [
     live: 'https://work-ticket.potomac.solutions/', source: potomac('work-ticket'),
     blurb: 'Drop off and track: a customer follows their job by tag number from drop-off to pickup, while the shop works a live job board.' },
   { id: 'front-desk', title: 'Yough Valley Hair Co.', by: 'Potomac Solutions',
-    live: 'https://potomac-solutions.github.io/front-desk/', source: potomac('front-desk'),
+    live: 'https://salon.potomac.solutions/', source: potomac('front-desk'),
     blurb: 'One server, two businesses at their own addresses: a salon that books chairs online, and a volunteer fire company that runs its hall’s events.' },
   { id: 'showroom', title: 'Old Depot Antiques', by: 'Potomac Solutions',
     live: 'https://showroom.potomac.solutions/', source: potomac('showroom'),
