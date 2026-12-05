@@ -4,6 +4,10 @@ All notable changes. The format follows [Keep a Changelog](https://keepachangelo
 
 ## Unreleased
 
+### Fixed
+
+- **The landing page's live links answer again.** The Front Desk card now links the salon at salon.potomac.solutions, since its GitHub Pages address no longer answers.
+
 ## 6.0.6 — 2026-11-24
 
 ### Added
