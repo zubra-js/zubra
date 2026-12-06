@@ -32,6 +32,12 @@ const MOUNT: &str = "/_zb/sync";
 const PAGE: i64 = 1000;
 const MAX_BODY: u64 = 1 << 20;
 const MAX_PENDING_EVENTS: usize = 16;
+/// A room is a document's name, `<collection>/<key>`: no longer than this, in UTF-16 units as
+/// `@zubra/sync/server` counts it. A stream remembers its peer's rooms and a room's name goes to
+/// every viewer with each presence, so an unbounded one was kept, and sent, at a request body's size.
+const MAX_ROOM: usize = 512;
+/// How many rooms one live stream's peer may be in at once.
+const MAX_ROOMS: usize = 256;
 
 struct Options {
     db: String,
@@ -608,7 +614,7 @@ fn handle(state: &State, mut request: Request) {
                     request,
                     extra,
                     400,
-                    json!({ "error": "Expected { room: \"<collection>/<key>\", peer, state: {…} | null }" }),
+                    json!({ "error": format!("Expected {{ room: \"<collection>/<key>\", peer, state: {{…}} | null }}; a room is at most {MAX_ROOM} characters") }),
                 );
             };
             let room = message["room"].as_str().unwrap_or_default().to_owned();
@@ -619,6 +625,22 @@ fn handle(state: &State, mut request: Request) {
             let clean = json!({ "room": room, "peer": peer, "state": message["state"] });
             {
                 let mut listeners = state.listeners.lock().expect("listeners");
+                // Before anyone is told: a peer already in as many rooms as a stream keeps joins no more.
+                let full = !message["state"].is_null()
+                    && listeners.iter().any(|listener| {
+                        listener.peer == peer
+                            && !listener.rooms.contains(&room)
+                            && listener.rooms.len() >= MAX_ROOMS
+                    });
+                if full {
+                    drop(listeners);
+                    return respond_json(
+                        request,
+                        extra,
+                        400,
+                        json!({ "error": format!("A viewer is in at most {MAX_ROOMS} rooms at once; leave one first (state: null)") }),
+                    );
+                }
                 for listener in listeners
                     .iter_mut()
                     .filter(|listener| listener.peer == peer)
@@ -747,11 +769,16 @@ fn clean_change(change: &Value) -> Value {
     })
 }
 
+/// A room's name: `<collection>/<key>` with a collection, and no longer than [`MAX_ROOM`].
+fn room_ok(room: &str) -> bool {
+    room.find('/').is_some_and(|at| at > 0) && room.encode_utf16().count() <= MAX_ROOM
+}
+
 fn valid_presence(message: &Value) -> bool {
     let room_ok = message
         .get("room")
         .and_then(Value::as_str)
-        .is_some_and(|room| room.find('/').is_some_and(|at| at > 0));
+        .is_some_and(room_ok);
     let peer_ok = message
         .get("peer")
         .and_then(Value::as_str)
@@ -781,7 +808,7 @@ fn valid_signal(message: &Value) -> bool {
     let room_ok = message
         .get("room")
         .and_then(Value::as_str)
-        .is_some_and(|room| room.find('/').is_some_and(|at| at > 0));
+        .is_some_and(room_ok);
     let data_ok = message
         .get("data")
         .is_some_and(|data| data.is_object() && data.to_string().len() <= 16384);

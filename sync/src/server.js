@@ -293,6 +293,16 @@ const NO_WRITES = 'This sync server takes no writes from pages until it is told 
 /** How far a live stream may fall behind its reader, in events, before it's closed (the client reconnects from its cursor). */
 const MAX_BEHIND = 64;
 
+/**
+ * A room is a document's name, `<collection>/<key>`: no longer than this. A stream remembers the
+ * rooms its peer is in (to say goodbye for it), and a room's name goes to every viewer of the
+ * room with each presence, so without a limit one viewer's posts, each naming a new room as long
+ * as a request body may be, were kept for as long as its stream stayed open (security audit 8).
+ */
+export const MAX_ROOM = 512;
+/** How many rooms one live stream's peer may be in at once. */
+export const MAX_ROOMS = 256;
+
 /** How many of a collection's documents `notice` counts, at most. */
 const NOTICE_KEYS = 1000;
 
@@ -623,16 +633,20 @@ export function createSyncServer({ log = memoryLog(), mount = MOUNT, authorize: 
       const read = await readJson(request);
       if (read.refused) return read.refused;
       const message = read.value;
-      const room = typeof message?.room === 'string' ? roomOf(message.room) : null;
+      const room = typeof message?.room === 'string' && message.room.length <= MAX_ROOM ? roomOf(message.room) : null;
       const okPeer = typeof message?.peer === 'string' && /^[\w-]{1,40}$/.test(message.peer);
       const okState = message?.state === null || (typeof message?.state === 'object' && !Array.isArray(message.state));
       if (!room || !okPeer || !okState || JSON.stringify(message.state).length > 4096) {
-        return json(400, { error: 'Expected { room: "<collection>/<key>", peer, state: {…} | null }' });
+        return json(400, { error: `Expected { room: "<collection>/<key>", peer, state: {…} | null }; a room is at most ${MAX_ROOM} characters` });
       }
       if (!(await mayWrite(request, room.collection, room.key))) return json(403, { error: 'Not yours to join' });
       if (!(await authorize({ request, ...room, write: true, kind: 'presence' }))) return refused('Not yours to join');
       if (!speaksAs(message.peer, message.key)) return json(403, { error: "That peer id is another viewer's" });
       const clean = { room: message.room, peer: message.peer, state: message.state };
+      // Before anyone is told: a peer already in as many rooms as a stream keeps joins no more.
+      if (clean.state !== null && [...listeners].some((listener) => listener.peer === clean.peer && !listener.rooms.has(clean.room) && listener.rooms.size >= MAX_ROOMS)) {
+        return json(400, { error: `A viewer is in at most ${MAX_ROOMS} rooms at once; leave one first (state: null)` });
+      }
       for (const listener of listeners) if (listener.peer === clean.peer) {
         if (clean.state === null) listener.rooms.delete(clean.room);
         else listener.rooms.add(clean.room);
@@ -647,7 +661,7 @@ export function createSyncServer({ log = memoryLog(), mount = MOUNT, authorize: 
       const read = await readJson(request);
       if (read.refused) return read.refused;
       const message = read.value;
-      const room = typeof message?.room === 'string' ? roomOf(message.room) : null;
+      const room = typeof message?.room === 'string' && message.room.length <= MAX_ROOM ? roomOf(message.room) : null;
       const peerOk = (peer) => typeof peer === 'string' && /^[\w-]{1,40}$/.test(peer);
       const dataOk = message?.data && typeof message.data === 'object' && !Array.isArray(message.data) && JSON.stringify(message.data).length <= 16384;
       if (!room || !peerOk(message.from) || !peerOk(message.to) || !dataOk) {
