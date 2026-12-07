@@ -4,7 +4,13 @@ All notable changes. The format follows [Keep a Changelog](https://keepachangelo
 
 ## Unreleased
 
+### Added
+
+- **Registry: options found by using `line-chart`, `chat-message` and `message-composer` in a real app** (open.project's GitHub discussions and analytics). Every default is unchanged. `line-chart` takes `digits` (2 by default; 0 for counts). `chat-message` takes a default slot in place of the text (a Markdown render, say), an `actions` slot for buttons under the message, `toolbar={false}` to leave out the reaction and reply toolbar, and `showdate` to add the date to the time. `message-composer`'s text is a two-way `value` (it fires `valuechange`, so the frameworks' two-way bindings work), and it takes `clearonsend={false}` to keep the text until the page clears it (so a post that fails keeps it), `entersends={false}` for Enter as a new line and Ctrl+Enter (Cmd+Enter) to send, `sendlabel` for a worded Send button, and `label` to name the box apart from its placeholder.
+
 ### Fixed
+
+- **`chat-message`'s time is machine-readable**: `<time>` carries `datetime`, and an invalid time shows nothing instead of "Invalid Date". **Initials come from `snake_case` and `kebab-case` names too, in capitals** ("grace_hopper" is GH, not "g").
 
 - **The landing page's live links answer again.** The Front Desk card now links the salon at salon.potomac.solutions, since its GitHub Pages address no longer answers.
 

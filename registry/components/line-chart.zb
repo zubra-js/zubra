@@ -1,6 +1,7 @@
 <!--
   A price chart: an area under a line, with the high, low and a crosshair that follows the
-  pointer and shows the value under it.
+  pointer and shows the value under it. `digits` is how many decimals the values show with (0 for
+  counts).
   @fires pointhover - The pointer is over a point; `detail` is its index, or -1 when it leaves.
 -->
 <script>
@@ -42,12 +43,12 @@
   .labels { position: absolute; inset: 0 auto 0 0; display: flex; flex-direction: column; justify-content: space-between; padding: 0.2rem 0; font-size: 0.7rem; color: var(--muted, #667085); pointer-events: none; font-variant-numeric: tabular-nums; }
   .tip { position: absolute; top: 0.25rem; right: 0.25rem; padding: 0.2rem 0.5rem; border-radius: 0.4rem; background: var(--ink, #1d2130); color: var(--surface, #ffffff); font-size: 0.8125rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 </style>
-<line-chart points={[]} label="Price">
+<line-chart points={[]} label="Price" digits={2}>
   <svg
     viewBox={`0 0 ${W} ${H}`}
     preserveAspectRatio="none"
     role="img"
-    aria-label={`${label}: ${points.length} points from ${low.toFixed(2)} to ${high.toFixed(2)}`}
+    aria-label={`${label}: ${points.length} points from ${low.toFixed(digits)} to ${high.toFixed(digits)}`}
     onpointermove={move}
     onpointerleave={leave}
   >
@@ -60,6 +61,6 @@
       <circle class="dot" cx={x(shown)} cy={y(points[shown])} r="4"></circle>
     </zb-if>
   </svg>
-  <div class="labels" aria-hidden="true"><span class="high">{high.toFixed(2)}</span><span class="low">{low.toFixed(2)}</span></div>
-  <span zb-if={shown >= 0} class="tip">{points[shown].toFixed(2)}</span>
+  <div class="labels" aria-hidden="true"><span class="high">{high.toFixed(digits)}</span><span class="low">{low.toFixed(digits)}</span></div>
+  <span zb-if={shown >= 0} class="tip">{points[shown].toFixed(digits)}</span>
 </line-chart>

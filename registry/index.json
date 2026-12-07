@@ -12,7 +12,7 @@
     {
       "name": "chat-message",
       "category": "app",
-      "description": "One message: avatar, author, time, text (with @mentions and links picked out), the message it replies to, and reactions. `me` is the signed-in user's name: their messages, mentions of them and their reactions are marked.",
+      "description": "One message: avatar, author, time, text (with @mentions and links picked out), the message it replies to, and reactions. `me` is the signed-in user's name: their messages, mentions of them and their reactions are marked. `showdate` adds the date to the time, for messages older than today. `toolbar={false}` leaves out the reaction and reply toolbar.",
       "files": [
         "chat-message.zb"
       ],
@@ -97,7 +97,7 @@
     {
       "name": "line-chart",
       "category": "display",
-      "description": "A price chart: an area under a line, with the high, low and a crosshair that follows the pointer and shows the value under it.",
+      "description": "A price chart: an area under a line, with the high, low and a crosshair that follows the pointer and shows the value under it. `digits` is how many decimals the values show with (0 for counts).",
       "files": [
         "line-chart.zb"
       ],
@@ -106,7 +106,7 @@
     {
       "name": "message-composer",
       "category": "app",
-      "description": "Writing a message: Enter sends, Shift+Enter adds a line, the box grows with the text, an emoji menu inserts at the caret, and a message being replied to shows above.",
+      "description": "Writing a message: Enter sends, Shift+Enter adds a line, the box grows with the text, an emoji menu inserts at the caret, and a message being replied to shows above. The text is the two-way `value`. Send clears it; with `clearonsend={false}` it stays until the page clears it, so a post that fails keeps what was written. `entersends={false}` makes Enter a new line and Ctrl+Enter (Cmd+Enter) send, for longer text such as Markdown. `sendlabel` puts words on the Send button (\"Comment\"), and `label` names the text box (the placeholder by default).",
       "files": [
         "message-composer.zb"
       ],

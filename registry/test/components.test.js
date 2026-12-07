@@ -421,6 +421,75 @@ test('message-composer: a labelled box; Enter sends, Shift+Enter is a new line; 
   await done(p, messages);
 });
 
+test('line-chart: digits sets the decimals in the name, the labels and the tip', async () => {
+  const { page: p, messages } = await page('line-chart', '<line-chart label="Open issues"></line-chart>');
+  await p.evaluate(() => Object.assign(document.querySelector('line-chart'), { digits: 0, points: [4, 12, 9] }));
+  await settle(p);
+  assert.equal(await p.getByRole('img', { name: 'Open issues: 3 points from 4 to 12' }).count(), 1);
+  assert.deepEqual(await p.locator('line-chart .labels span').allTextContents(), ['12', '4']);
+  await done(p, messages);
+});
+
+test('chat-message: a slotted body and actions, no toolbar, the date, and a machine-readable time', async () => {
+  const { page: p, messages } = await page('chat-message', `
+    <chat-message me="ada" showdate><strong>Rendered</strong> body<button slot="actions">Edit</button></chat-message>`);
+  await p.evaluate(() => {
+    const el = document.querySelector('chat-message');
+    el.toolbar = false;
+    el.message = { id: '1', author: 'grace_hopper', text: 'plain text', time: Date.UTC(2026, 2, 14, 15, 30), reactions: {}, replyTo: null };
+  });
+  await settle(p);
+  assert.equal(await p.locator('chat-message strong').textContent(), 'Rendered');
+  assert.equal(await p.getByText('plain text').count(), 0, 'the slot replaces the text');
+  assert.equal(await p.getByRole('button', { name: 'Edit' }).isVisible(), true);
+  assert.equal(await p.getByRole('toolbar', { name: 'Message actions' }).count(), 0);
+  assert.equal(await p.locator('chat-message .avatar').textContent(), 'GH');
+  const time = p.locator('chat-message time');
+  assert.equal(await time.getAttribute('datetime'), '2026-03-14T15:30:00.000Z');
+  assert.match(await time.textContent(), /Mar 1[45], 2026/);
+  // Without showdate, the time alone, as before; without a body, the text.
+  await p.evaluate(() => {
+    const el = document.createElement('chat-message');
+    el.id = 'second';
+    el.message = { id: '2', author: 'Ada Lovelace', text: 'Hi there', time: Date.UTC(2026, 2, 14, 15, 30), reactions: {}, replyTo: null };
+    document.body.append(el);
+  });
+  await settle(p);
+  assert.doesNotMatch(await p.locator('#second time').textContent(), /2026/);
+  assert.equal(await p.locator('#second p').textContent(), 'Hi there');
+  assert.equal(await p.locator('#second .actions').count(), 0);
+  assert.equal(await p.locator('#second').getByRole('toolbar', { name: 'Message actions' }).count(), 1);
+  await done(p, messages);
+});
+
+test('message-composer: a two-way value, Ctrl+Enter to send, a worded Send, and kept text', async () => {
+  const { page: p, messages, events } = await page('message-composer',
+    '<message-composer placeholder="Leave a comment" label="Comment" sendlabel="Comment"></message-composer>', ['send', 'valuechange']);
+  await p.evaluate(() => Object.assign(document.querySelector('message-composer'), { entersends: false, clearonsend: false }));
+  await settle(p);
+  const box = p.getByRole('textbox', { name: 'Comment' });
+  await box.fill('First line');
+  await box.press('Enter');
+  await box.type('second');
+  await settle(p);
+  assert.deepEqual((await events()).filter(([type]) => type === 'send'), [], 'Enter is a new line');
+  assert.equal(await p.evaluate(() => document.querySelector('message-composer').value), 'First line\nsecond');
+  assert.equal(await p.getByText('Ctrl+Enter to send').count(), 1);
+  await box.press('Control+Enter');
+  await settle(p);
+  assert.deepEqual((await events()).filter(([type]) => type === 'send'), [['send', 'First line\nsecond']]);
+  assert.equal(await box.inputValue(), 'First line\nsecond', 'kept until the page clears it');
+  await p.evaluate(() => { document.querySelector('message-composer').value = ''; });
+  await settle(p);
+  assert.equal(await box.inputValue(), '');
+  await box.fill('Again');
+  await p.getByRole('button', { name: 'Comment', exact: true }).click();
+  await settle(p);
+  assert.deepEqual((await events()).filter(([type]) => type === 'send').at(-1), ['send', 'Again']);
+  assert.ok((await events()).some(([type, detail]) => type === 'valuechange' && detail === 'Again'));
+  await done(p, messages);
+});
+
 test('modal-dialog: a labelled modal; focus goes in and comes back; Escape and the backdrop close it', async () => {
   const { page: p, messages, events } = await page('modal-dialog', `
     <button id="opener" onclick="document.querySelector('modal-dialog').open = true">Open</button>
