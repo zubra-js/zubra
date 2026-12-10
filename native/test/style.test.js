@@ -68,3 +68,9 @@ test('media queries follow the screen', () => {
   const css = 'p { color: red; } @media (min-width: 600px) { p { color: blue; } }';
   assert.equal(styled(css, '<p>a</p>', 'p').text.color, 'rgb(255, 0, 0)', 'a phone is narrower than 600px');
 });
+
+test('a grid centres with place-items: across and along', () => {
+  const { view } = styled('.b { display: inline-grid; place-items: center; width: 40px; height: 40px; }', '<button class="b">x</button>', '.b');
+  assert.equal(view.alignItems, 'center');
+  assert.equal(view.justifyContent, 'center');
+});

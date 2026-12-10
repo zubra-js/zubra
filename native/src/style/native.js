@@ -62,8 +62,17 @@ export function viewStyle(computed, engine, { flexItem = false, holdsBlocks = fa
   if (!flexItem && (display === 'inline-flex' || display === 'inline-block' || display === 'inline-grid' || (display === 'inline' && !holdsBlocks))) style.alignSelf = 'flex-start';
 
   const isFlex = display === 'flex' || display === 'inline-flex';
+  const isGrid = display === 'grid' || display === 'inline-grid';
   const alignItems = v.get('align-items');
-  if (alignItems && (isFlex || display === 'grid' || display === 'inline-grid')) style.alignItems = ALIGN[alignItems] ?? 'stretch';
+  if (alignItems && isFlex) style.alignItems = ALIGN[alignItems] ?? 'stretch';
+  if (isGrid) {
+    // A grid is drawn as a column (of rows): its inline axis is the cross axis, so justify-items
+    // aligns across, and align-items (or align-content) along — centring an icon in its button.
+    const across = v.get('justify-items');
+    if (across && across !== 'normal' && across !== 'legacy') style.alignItems = ALIGN[across] ?? 'stretch';
+    const along = v.get('align-content') && v.get('align-content') !== 'normal' ? v.get('align-content') : alignItems;
+    if (along && along !== 'normal' && along !== 'stretch') style.justifyContent = JUSTIFY[along] ?? ALIGN[along] ?? 'flex-start';
+  }
   const justify = v.get('justify-content');
   if (justify && isFlex) style.justifyContent = JUSTIFY[justify] ?? 'flex-start';
   const alignContent = v.get('align-content');

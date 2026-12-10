@@ -13,6 +13,7 @@ import { View, Text, TextInput, Pressable, Image, ScrollView, Modal, StyleSheet 
 import { watch, watchAttributes, touch, setFocus } from '../dom/nodes.js';
 import { InputEvent, Event, KeyboardEvent } from '../dom/events.js';
 import { viewStyle, textStyle, textLayout, gridColumns, displayOf } from '../style/native.js';
+import { renderSvg } from './svg.js';
 
 const h = React.createElement;
 const RenderContext = React.createContext(null);
@@ -352,7 +353,7 @@ export const NodeView = React.memo(function NodeView({ node, parentComputed }) {
     case 'textarea': return h(InputView, { node, computed, style, engine, multiline: true });
     case 'select': return h(SelectView, { node, computed, style, engine });
     case 'img': return h(ImageView, { node, style });
-    case 'svg': return h(View, { style: { width: Number(node.getAttribute('width')) || style.width || 16, height: Number(node.getAttribute('height')) || style.height || 16, ...pick(style, ['margin', 'align']) }, ...a11y });
+    case 'svg': return renderSvg(node, { engine, computed, style: pick(style, ['margin', 'align', 'width', 'height', 'flex', 'opacity', 'transform', 'position', 'top', 'left', 'right', 'bottom']), computedOf, a11y });
     case 'hr': return h(View, { style: { ...style, height: style.borderTopWidth ? 0 : 1, backgroundColor: style.backgroundColor } });
     case 'progress': case 'meter': return h(ProgressView, { node, style });
     case 'dialog': return h(DialogView, { node, computed, style, engine });

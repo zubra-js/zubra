@@ -21,6 +21,8 @@ const React = (await import('react')).default;
 const { renderToString } = await import('react-dom/server');
 const { AppRegistry } = await import('react-native');
 const { DocumentView } = await import('../../src/react-native/render.js');
+// SVG: react-native-svg's components drawn as the DOM's own <svg>.
+(await import('../../src/react-native/svg.js')).useSvgLibrary((await import('./svg-web.js')).default);
 const { createApp } = await import('../../src/app.js');
 
 // The components, compiled as Metro would (the checkout's compiler, or $ZUBRA_COMPILER).
