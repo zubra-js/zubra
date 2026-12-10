@@ -155,7 +155,9 @@ export function createApp(options = {}) {
 
   /** Show the page at `href`: from the server, or the app's routes. */
   async function navigate(href, { history = 'push', reload = false } = {}) {
-    const url = new URL(href, globalThis.location?.href ?? base()).href;
+    // Relative to the page — or to the server, before the first page has loaded.
+    const page = globalThis.location?.href;
+    const url = new URL(href, page && sameSite(page) ? page : base()).href;
     if (!sameSite(url)) {
       external(url);
       return;

@@ -41,7 +41,7 @@ function color(value, computed) {
 }
 
 /** The React Native style for an element's box (a View). */
-export function viewStyle(computed, engine) {
+export function viewStyle(computed, engine, { flexItem = false, holdsBlocks = false } = {}) {
   const v = computed.values;
   const context = lengthContext(computed, engine);
   const style = {};
@@ -56,7 +56,10 @@ export function viewStyle(computed, engine) {
     style.flexDirection = 'column';
   }
   if (display === 'table-cell') { style.flexGrow = 1; style.flexBasis = 0; }
-  if (display === 'inline-flex' || display === 'inline-block' || display === 'inline-grid' || display === 'inline') style.alignSelf = 'flex-start';
+  // An inline box shrinks to its content on a line; as a flex item it is blockified and stretches.
+  // (An inline element holding blocks — a custom element with no display of its own, around its
+  // template — is as wide as its container, as on the web.)
+  if (!flexItem && (display === 'inline-flex' || display === 'inline-block' || display === 'inline-grid' || (display === 'inline' && !holdsBlocks))) style.alignSelf = 'flex-start';
 
   const isFlex = display === 'flex' || display === 'inline-flex';
   const alignItems = v.get('align-items');
@@ -75,8 +78,10 @@ export function viewStyle(computed, engine) {
   // Flex item properties (the parent decides whether they mean anything).
   const grow = v.get('flex-grow');
   if (grow !== undefined && !Number.isNaN(Number(grow))) style.flexGrow = Number(grow);
+  // The web's flex items shrink unless told not to (React Native's don't): long text wraps
+  // instead of pushing its neighbours out of the row.
   const shrink = v.get('flex-shrink');
-  if (shrink !== undefined && !Number.isNaN(Number(shrink))) style.flexShrink = Number(shrink);
+  style.flexShrink = shrink !== undefined && !Number.isNaN(Number(shrink)) ? Number(shrink) : 1;
   const basis = v.get('flex-basis');
   if (basis !== undefined && basis !== 'auto' && basis !== 'content') {
     const b = px(basis, context);
@@ -132,8 +137,18 @@ export function viewStyle(computed, engine) {
       if (p !== undefined && p !== 'auto') style[side] = p;
     }
   }
-  // A block with a width and auto side margins is centred.
-  if (style.marginLeft === 'auto' && style.marginRight === 'auto' && display !== 'flex') { delete style.marginLeft; delete style.marginRight; style.alignSelf = 'center'; }
+  // Auto side margins on a block: with a width or max-width it is centred at that width (and no
+  // wider than its container); without one they are 0. React Native would shrink it to fit.
+  if (!flexItem && (style.marginLeft === 'auto' || style.marginRight === 'auto')) {
+    const both = style.marginLeft === 'auto' && style.marginRight === 'auto';
+    const sized = style.width !== undefined || style.maxWidth !== undefined;
+    if (style.marginLeft === 'auto') delete style.marginLeft;
+    if (style.marginRight === 'auto') delete style.marginRight;
+    if (sized) {
+      style.width ??= '100%';
+      style.alignSelf = both ? 'center' : 'flex-start';
+    }
+  }
   for (const corner of ['top-left', 'top-right', 'bottom-right', 'bottom-left']) {
     const raw = v.get(`border-${corner}-radius`);
     if (raw === undefined) continue;
@@ -154,6 +169,9 @@ export function viewStyle(computed, engine) {
     if (!Number.isNaN(o) && o < 1) style.opacity = o;
   }
   if (v.get('visibility') === 'hidden' || v.get('visibility') === 'collapse') style.opacity = 0;
+  // Visually hidden (`.sr-only`): clipped away, still read by a screen reader.
+  const clip = v.get('clip-path') ?? v.get('clip');
+  if (clip && /inset\(\s*50%|rect\(\s*0(px)?[\s,]+0/.test(clip)) style.opacity = 0;
   const position = v.get('position');
   if (position === 'absolute' || position === 'fixed') style.position = 'absolute';
   else if (position === 'sticky' || position === 'relative') style.position = 'relative';

@@ -59,10 +59,9 @@ export function trackStyles(engine, document) {
 }
 
 function useNode(node) {
-  return React.useSyncExternalStore(
-    React.useCallback((onChange) => watch(node, onChange), [node]),
-    () => node._version ?? 0,
-  );
+  const version = () => node._version ?? 0;
+  // The same snapshot when rendered to a string (react-native-web's previews).
+  return React.useSyncExternalStore(React.useCallback((onChange) => watch(node, onChange), [node]), version, version);
 }
 
 // ---- classifying children -------------------------------------------------------------------------
@@ -152,7 +151,7 @@ function itemsOf(engine, element, computed) {
 }
 
 function hasBlockChild(engine, element, computed) {
-  return element.childNodes.some((child) => {
+  return shownChildren(element).some((child) => {
     if (child.nodeType !== 1) return false;
     const d = displayOf(computedOf(engine, child, computed));
     return d === 'block' || d === 'flex' || d === 'grid' || d === 'list-item' || d === 'table';
@@ -336,7 +335,13 @@ export const NodeView = React.memo(function NodeView({ node, parentComputed }) {
   node._renders = (node._renders ?? 0) + 1; // how often it drew: the tests' measure of fine-grained updates
   const computed = computedOf(engine, node, parentComputed);
   if (displayOf(computed) === 'none') return null;
-  const style = viewStyle(computed, engine);
+  const parentDisplay = parentComputed ? displayOf(parentComputed) : 'block';
+  const flexItem = /^(inline-)?(flex|grid)$/.test(parentDisplay);
+  const holdsBlocks = displayOf(computed) === 'inline' && hasBlockChild(engine, node, computed);
+  const style = viewStyle(computed, engine, { flexItem, holdsBlocks });
+  // A flex item no narrower than its longest word (the web's `min-width: auto`): one that is a
+  // single word doesn't shrink at all.
+  if (flexItem && !computed.values.has('flex-shrink') && !/\s/.test(node.textContent.trim()) && node.textContent.length < 40) style.flexShrink = 0;
   const tag = node.localName;
   const a11y = accessibility(node);
   switch (tag) {
@@ -517,7 +522,7 @@ function SelectView({ node, computed, style, engine }) {
     h(Pressable, { onPress: () => setOpen(true), disabled, style: [style, { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, disabled ? { opacity: 0.6 } : null], accessibilityRole: 'combobox', testID: node.getAttribute('id') ?? node.getAttribute('name') ?? undefined },
       h(Text, { style: [text, { flexShrink: 1 }], numberOfLines: 1 }, selected?.text ?? ''),
       h(Text, { style: [text, { marginLeft: 8, opacity: 0.6 }] }, '▾')),
-    h(Modal, { visible: open, transparent: true, animationType: 'fade', onRequestClose: () => setOpen(false) },
+    open && h(Modal, { visible: true, transparent: true, animationType: 'fade', onRequestClose: () => setOpen(false) },
       h(Pressable, { style: styles.backdrop, onPress: () => setOpen(false) },
         h(View, { style: styles.sheet },
           h(ScrollView, { style: { maxHeight: 420 } },

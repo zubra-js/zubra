@@ -12,6 +12,10 @@ store.js               the data (in memory)
 app/                   the phone app (Expo)
 ```
 
+![Today, Tasks, a task and Clients, as the phone draws them](screens.png)
+
+(Drawn by `@zubra/native`'s renderer from this server's pages, through react-native-web at a phone's width.)
+
 ## See it on your Android phone
 
 You need Node 20 or later, and [Expo Go](https://play.google.com/store/apps/details?id=host.exp.exponent) on the phone. The phone and the computer must be on the same Wi-Fi.
