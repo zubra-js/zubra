@@ -111,3 +111,9 @@ test('inset shadows are kept; a grid item aligns across by justify-self', () => 
 test('align-self does nothing in block flow', () => {
   assert.equal(styled('.s { align-self: start; }', '<div><div class="s"></div></div>', '.s').view.alignSelf, undefined);
 });
+
+test('gradients reach React Native with colors it reads', () => {
+  const { view } = styled('.g { background: linear-gradient(to right, oklch(0.628 0.2577 29.23), color-mix(in srgb, white 50%, black) 80%); }', '<div class="g"></div>', '.g');
+  assert.equal(view.backgroundImage, 'linear-gradient(to right, rgb(255, 0, 0), rgb(128, 128, 128) 80%)');
+  assert.equal(view.backgroundColor, 'rgb(255, 0, 0)', 'and a solid fallback');
+});

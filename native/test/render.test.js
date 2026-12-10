@@ -175,3 +175,28 @@ test('a fixed element is drawn over the page against the screen, not in the scro
   assert.equal(tab(), undefined, 'and leaves with its element');
   renderer.unmount();
 });
+
+const areas = await component(`
+<style>
+  .layout { display: grid; grid-template-columns: 1fr 2fr; grid-template-areas: "head head" "side main"; gap: 8px; }
+  .h { grid-area: head; } .s { grid-area: side; } .m { grid-area: main; }
+</style>
+<area-layout>
+  <div class="layout"><p class="m">Main</p><p class="s">Side</p><p class="h">Head</p></div>
+</area-layout>
+`);
+
+test('a grid with template areas puts each item in its area', async () => {
+  mount(areas.tag);
+  await settle();
+  let renderer;
+  await act(async () => { renderer = TestRenderer.create(React.createElement(DocumentView, { document, engine: new StyleEngine(document) })); });
+  const rows = renderer.root.findAll((n) => n.type === 'View' && flat(n.props.style).flexDirection === 'row' && n.props.style?.columnGap === 8);
+  assert.equal(rows.length, 2);
+  assert.equal(textOf(rows[0]), 'Head', 'the head spans the first row');
+  const [side, main] = rows[1].children.filter((c) => typeof c !== 'string');
+  assert.equal(textOf(side), 'Side');
+  assert.equal(textOf(main), 'Main');
+  assert.equal(main.props.style.flexGrow, 2, 'sized by its column track');
+  renderer.unmount();
+});

@@ -37,6 +37,7 @@ const tabs = await component(`
   nav a[href="/"] { --icon: url("data:image/svg+xml,${icon}"); }
   .gone::before { content: "never"; display: none; }
   .note::before { content: "Note: "; font-weight: bold; }
+  .png::before { content: ""; width: 16px; height: 16px; background: #16a34a; mask: url("/icons/check.png") center / contain no-repeat; }
 </style>
 <tab-bar>
   <label class="req">Name</label>
@@ -44,6 +45,7 @@ const tabs = await component(`
   <nav><a href="/">Home</a></nav>
   <p class="gone">Plain</p>
   <p class="note">bring the keys</p>
+  <div class="png">Done</div>
 </tab-bar>
 `);
 
@@ -59,6 +61,9 @@ test('::before and ::after: text joins its line, a sized box with a mask is an i
   assert.ok(texts.includes('→ More'), `generated text inside an inline link: ${JSON.stringify(texts)}`);
   assert.ok(texts.includes('Plain') && !texts.some((t) => t.includes('never')), 'display: none generates nothing');
   assert.ok(texts.includes('Note: bring the keys'), 'a block’s generated text is the start of its line');
+  const png = renderer.root.findAll((n) => n.type === 'Image')[0];
+  assert.equal(png.props.tintColor, 'rgb(22, 163, 74)', 'a raster mask is the image tinted in the box’s color');
+  assert.match(png.props.source.uri, /\/icons\/check\.png$/);
   const svg = renderer.root.findAll((n) => n.type === 'Svg')[0];
   assert.ok(svg, 'the mask image is drawn');
   assert.equal(svg.findByType('Path').props.fill, 'rgb(37, 99, 235)', 'in the box’s background color (currentColor)');

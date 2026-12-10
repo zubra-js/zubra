@@ -192,8 +192,11 @@ function background(value) {
     if (parseColor(part)) color = part;
     else if (/gradient\(|url\(/.test(part)) image = part;
   }
+  // Every layer's image (gradients stack), not only the last one's.
+  const images = layers.map((layer) => splitValue(layer).find((part) => /gradient\(|url\(/.test(part))).filter(Boolean);
+  if (images.length) image = images.join(', ');
   if (color === 'transparent' && image !== 'none') {
-    const m = /gradient\((.*)\)$/s.exec(image);
+    const m = /gradient\((.*)\)$/s.exec(images[0] ?? image);
     const stop = m && splitValue(m[1], ',').map((s) => splitValue(s)[0]).find((s) => parseColor(s));
     if (stop) return [['background-color', stop], ['background-image', image]];
   }

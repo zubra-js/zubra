@@ -363,10 +363,53 @@ function renderContent(element, computed, engine, viewStyleOfParent) {
   flushLine();
   const rendered = out.filter(Boolean);
   if (isGrid) {
+    const areas = gridAreas(computed);
+    if (areas && areas[0].length > 1) return areaRows(rendered, items.filter((i) => i.kind !== 'run' || !isBlankRun(i)), areas, computed, engine);
     const columns = gridColumns(computed, engine);
     if (columns) return gridRows(rendered, items.filter((i) => i.kind !== 'run' || !isBlankRun(i)), columns, computed, engine);
   }
   return rendered;
+}
+
+/** `grid-template-areas` as rows of area names (`.` for an empty cell), or null. */
+function gridAreas(computed) {
+  const template = computed.values.get('grid-template-areas');
+  if (!template || template === 'none') return null;
+  const rows = [...template.matchAll(/"([^"]*)"|'([^']*)'/g)].map((m) => (m[1] ?? m[2]).trim().split(/\s+/));
+  return rows.length ? rows : null;
+}
+
+/** A grid laid out by its areas: each row of the template, its items in their areas' cells. */
+function areaRows(rendered, items, areas, computed, engine) {
+  const style = viewStyle(computed, engine);
+  const tracks = gridColumns(computed, engine) ?? [];
+  const byArea = new Map();
+  const rest = [];
+  rendered.forEach((child, index) => {
+    const area = items[index]?.computed?.values.get('grid-area')?.trim();
+    if (area && /^[\w-]+$/.test(area) && areas.some((row) => row.includes(area)) && !byArea.has(area)) byArea.set(area, child);
+    else rest.push(child);
+  });
+  const placed = new Set();
+  const rows = areas.map((row, r) => {
+    const cells = [];
+    for (let c = 0; c < row.length; c++) {
+      const name = row[c];
+      let span = 1;
+      while (row[c + span] === name) span++;
+      const track = tracks.slice(c, c + span);
+      const fr = track.reduce((sum, t) => sum + (t.fr ?? 0), 0);
+      const fixed = track.reduce((sum, t) => sum + (t.px ?? 0), 0);
+      const size = fr ? { flexGrow: fr, flexShrink: 1, flexBasis: 0, minWidth: 0 } : fixed ? { width: fixed } : { flexGrow: span, flexShrink: 1, flexBasis: 0, minWidth: 0 };
+      // An area across several rows is drawn in its first.
+      const child = name !== '.' && !placed.has(name) ? byArea.get(name) : null;
+      if (child) placed.add(name);
+      cells.push(h(View, { key: `${r}-${c}`, style: size }, child ?? null));
+      c += span - 1;
+    }
+    return h(View, { key: `area-row-${r}`, style: { flexDirection: 'row', columnGap: style.columnGap ?? 0 } }, ...cells);
+  });
+  return [...rows, ...rest];
 }
 
 function gridRows(rendered, items, columns, computed, engine) {
@@ -428,8 +471,9 @@ function PseudoView({ pseudo, flexItem }) {
     if (/^data:image\/svg|\.svg(\?|#|$)/i.test(url)) {
       const svg = svgImage(url, document, redraw);
       if (svg) image = renderSvg(svg, { engine, computed: pc, style: { width: style.width ?? '100%', height: style.height ?? '100%' }, tint, computedOf });
-    } else if (!tint) {
-      image = h(Image, { source: { uri: url }, resizeMode: 'contain', style: { width: '100%', height: '100%' } });
+    } else {
+      // A raster mask: its opaque pixels in the box's color (Image's tintColor is that).
+      image = h(Image, { source: { uri: url }, resizeMode: 'contain', tintColor: tint, style: { width: '100%', height: '100%' } });
     }
   }
   const text = pseudo.text ? h(Text, { style: textStyle(pc, engine) }, pseudo.text) : null;

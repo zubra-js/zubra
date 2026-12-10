@@ -170,6 +170,13 @@ export function viewStyle(computed, engine, { flexItem = false, gridItem = false
     if (typeof r === 'number' && r > 0) style[`border${camel(corner).replace(/^./, (c) => c.toUpperCase())}Radius`] = r;
   }
 
+  // Gradients: React Native draws linear and radial ones from the CSS text, with each stop's
+  // color written in a syntax it reads.
+  const image = v.get('background-image');
+  if (image && /(^|,\s*)(linear|radial)-gradient\(/.test(image)) {
+    const gradients = splitValue(image, ',').filter((layer) => /^(linear|radial)-gradient\(/.test(layer)).map((layer) => gradientWithColors(layer, computed));
+    if (gradients.length) style.backgroundImage = gradients.join(', ');
+  }
   const background = v.get('background-color');
   if (background) {
     const c = color(background, computed);
@@ -203,6 +210,18 @@ export function viewStyle(computed, engine, { flexItem = false, gridItem = false
     style.transform = transform;
   }
   return style;
+}
+
+function gradientWithColors(gradient, computed) {
+  const open = gradient.indexOf('(');
+  const args = splitValue(gradient.slice(open + 1, -1), ',').map((arg) => splitValue(arg).map((token) => {
+    if (/^(to|at|circle|ellipse|closest|farthest|in)\b/.test(token) || /^-?[\d.]/.test(token) || /^(top|bottom|left|right|center)$/.test(token)) return token;
+    const color = parseColor(token, computed.color);
+    if (color) return formatColor(color);
+    const n = length(token, { fontSize: computed.fontSize, rootFontSize: 16 });
+    return typeof n === 'number' ? `${n}px` : token;
+  }).join(' '));
+  return `${gradient.slice(0, open)}(${args.join(', ')})`;
 }
 
 function shadowWithColors(shadow, computed) {
