@@ -50,9 +50,15 @@ export class CSSStyleSheet {
 }
 
 class Location {
+  // The address is kept as text and parsed when read: install() runs before Expo has put in
+  // place a URL with the whole API, and nothing reads the location until the app starts.
   constructor(window, url) {
     this._window = window;
-    this._url = new URL(url);
+    this._href = String(url);
+  }
+  get _url() {
+    if (this._parsed?.href !== this._href) this._parsed = { href: this._href, url: new URL(this._href) };
+    return this._parsed.url;
   }
   get href() { return this._url.href; }
   set href(value) { this.assign(value); }
@@ -68,8 +74,8 @@ class Location {
   get hash() { return this._url.hash; }
   set hash(value) { const next = new URL(this._url.href); next.hash = value; this._set(next.href); this._window.dispatchEvent(new events.Event('hashchange')); }
   _set(href) {
-    this._url = new URL(href, this._url.href);
-    this._window.document.URL = this._url.href;
+    this._href = new URL(href, this._href).href;
+    this._window.document.URL = this._href;
   }
   assign(href) { this._window.document._navigate?.(new URL(href, this._url.href).href, { history: 'push' }); }
   replace(href) { this._window.document._navigate?.(new URL(href, this._url.href).href, { history: 'replace' }); }
@@ -80,7 +86,7 @@ class Location {
 class History {
   constructor(window) {
     this._window = window;
-    this._entries = [{ url: window.location.href, state: null }];
+    this._entries = [{ url: window.location._href, state: null }];
     this._at = 0;
     this.scrollRestoration = 'auto';
   }
@@ -279,7 +285,7 @@ export function install({ url = 'http://localhost/', target = globalThis } = {})
   define('innerWidth', globalThis.__zubraMedia?.width ?? 390);
   define('innerHeight', globalThis.__zubraMedia?.height ?? 844);
   define('isSecureContext', true);
-  define('origin', new URL(url).origin);
+  Object.defineProperty(window, 'origin', { get: () => window.location.origin, configurable: true });
   define('CSS', {
     supports: () => false,
     escape: (text) => String(text).replace(/[^\w-]/g, (c) => `\\${c}`),

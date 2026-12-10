@@ -1,0 +1,23 @@
+{
+  "name": "zubra-example-native-app",
+  "private": true,
+  "main": "index.js",
+  "description": "Field HQ on Android and iOS: the example's server-rendered Zubra pages, drawn with native views.",
+  "scripts": {
+    "start": "expo start",
+    "android": "expo start --android",
+    "ios": "expo start --ios",
+    "bundle": "expo export --platform android --output-dir dist",
+    "test:bundle": "node --test test/bundle.test.mjs"
+  },
+  "dependencies": {
+    "@zubra/compiler": "6.0.6",
+    "@zubra/native": "file:../../../native",
+    "@zubra/runtime": "6.0.6",
+    "expo": "~58.1.2",
+    "expo-constants": "~58.0.16",
+    "expo-status-bar": "~58.0.6",
+    "react": "19.3.0",
+    "react-native": "0.88.2"
+  }
+}

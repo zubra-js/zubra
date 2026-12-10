@@ -122,6 +122,10 @@ function isTextual(engine, element, computed) {
  */
 function itemsOf(engine, element, computed) {
   const items = [];
+  // In a flex or grid container every child element is an item of its own (blockified), and only
+  // runs of text between them are anonymous items: no line of inline content crosses elements.
+  const ownDisplay = displayOf(computed);
+  const blockify = ownDisplay === 'flex' || ownDisplay === 'inline-flex' || ownDisplay === 'grid' || ownDisplay === 'inline-grid';
   const pushText = (node) => {
     const last = items[items.length - 1];
     if (last?.kind === 'run') last.nodes.push(node);
@@ -136,8 +140,9 @@ function itemsOf(engine, element, computed) {
       const display = displayOf(c);
       if (display === 'none') continue;
       if (display === 'contents') { visit(shownChildren(node), c); continue; }
-      if (node.localName === 'br') { pushText({ node, computed: c, br: true }); continue; }
-      if (isTextual(engine, node, c)) { pushText({ node, computed: c }); continue; }
+      if (node.localName === 'br') { if (!blockify) pushText({ node, computed: c, br: true }); continue; }
+      if (!blockify && isTextual(engine, node, c)) { pushText({ node, computed: c }); continue; }
+      if (blockify) { items.push({ kind: 'element', node, computed: c, inline: false }); continue; }
       const inline = display.startsWith('inline') && display !== 'inline-flex' ? true : display.startsWith('inline');
       items.push({ kind: 'element', node, computed: c, inline: inline && !(display === 'inline' && hasBlockChild(engine, node, c)) });
     }

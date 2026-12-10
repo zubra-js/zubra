@@ -41,6 +41,12 @@ export function touch(node) {
   changed(node);
 }
 
+// Array.prototype.findLast, which not every engine a phone runs has.
+function findLast(list, test) {
+  for (let i = list.length - 1; i >= 0; i--) if (test(list[i])) return list[i];
+  return undefined;
+}
+
 function changed(node) {
   node._version = (node._version ?? 0) + 1;
   if (node._watchers) for (const listener of node._watchers) listener(node);
@@ -537,7 +543,7 @@ export class DocumentFragment extends Node {
   get nodeName() { return '#document-fragment'; }
   get children() { return this.childNodes.filter((n) => n.nodeType === ELEMENT); }
   get firstElementChild() { return this.childNodes.find((n) => n.nodeType === ELEMENT) ?? null; }
-  get lastElementChild() { return this.childNodes.findLast((n) => n.nodeType === ELEMENT) ?? null; }
+  get lastElementChild() { return findLast(this.childNodes, (n) => n.nodeType === ELEMENT) ?? null; }
   get childElementCount() { return this.children.length; }
   append(...nodes) { insert(this, toNode(this.ownerDocument, nodes), null); }
   prepend(...nodes) { insert(this, toNode(this.ownerDocument, nodes), this.firstChild); }
@@ -661,8 +667,8 @@ function styleDeclaration(element) {
     else if (element.hasAttribute('style')) element.setAttribute('style', '');
   };
   const api = {
-    getPropertyValue(name) { return read().findLast(([n]) => n === name)?.[1] ?? ''; },
-    getPropertyPriority(name) { return read().findLast(([n]) => n === name)?.[2] ? 'important' : ''; },
+    getPropertyValue(name) { return findLast(read(), ([n]) => n === name)?.[1] ?? ''; },
+    getPropertyPriority(name) { return findLast(read(), ([n]) => n === name)?.[2] ? 'important' : ''; },
     setProperty(name, value, priority) {
       if (value == null || value === '') { api.removeProperty(name); return; }
       const entries = read().filter(([n]) => n !== name);
@@ -671,7 +677,7 @@ function styleDeclaration(element) {
     },
     removeProperty(name) {
       const entries = read();
-      const old = entries.findLast(([n]) => n === name)?.[1] ?? '';
+      const old = findLast(entries, ([n]) => n === name)?.[1] ?? '';
       if (old !== '') write(entries.filter(([n]) => n !== name));
       return old;
     },
@@ -800,7 +806,7 @@ export class Element extends Node {
   get children() { return this.childNodes.filter((n) => n.nodeType === ELEMENT); }
   get childElementCount() { return this.children.length; }
   get firstElementChild() { return this.childNodes.find((n) => n.nodeType === ELEMENT) ?? null; }
-  get lastElementChild() { return this.childNodes.findLast((n) => n.nodeType === ELEMENT) ?? null; }
+  get lastElementChild() { return findLast(this.childNodes, (n) => n.nodeType === ELEMENT) ?? null; }
   get nextElementSibling() { let at = this.nextSibling; while (at && at.nodeType !== ELEMENT) at = at.nextSibling; return at; }
   get previousElementSibling() { let at = this.previousSibling; while (at && at.nodeType !== ELEMENT) at = at.previousSibling; return at; }
 
@@ -2112,7 +2118,7 @@ export class TreeWalker {
     return child ? (this.currentNode = child) : null;
   }
   lastChild() {
-    const child = this.currentNode.childNodes.findLast((n) => accepts(n, this.whatToShow, this.filter));
+    const child = findLast(this.currentNode.childNodes, (n) => accepts(n, this.whatToShow, this.filter));
     return child ? (this.currentNode = child) : null;
   }
   nextSibling() {

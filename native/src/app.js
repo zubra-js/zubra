@@ -26,6 +26,7 @@ import { StyleEngine } from './style/cascade.js';
 export function createApp(options = {}) {
   const document = globalThis.document;
   if (!document?._registry) throw new Error('@zubra/native: import "@zubra/native/install" first, before any component (it gives the runtime its document)');
+  ensureURL();
   const server = options.server ? new URL(options.server) : null;
   const doFetch = options.fetch ?? ((...args) => globalThis.fetch(...args));
   const engine = new StyleEngine(document, { styles: options.styles, media: options.media });
@@ -262,6 +263,7 @@ export function createApp(options = {}) {
       return true;
     },
     start() {
+      resolveRelativeFetches();
       const start = new URL(options.start ?? '/', base()).href;
       globalThis.location._set(start);
       return navigate(start, { history: 'replace' });
@@ -275,6 +277,41 @@ export function createApp(options = {}) {
     },
   };
   return app;
+}
+
+/**
+ * Relative URLs given to fetch (a component's fetch('/api/…'), a server function's endpoint)
+ * resolve against the page, as in a browser. Wrapped when the app starts: by then the platform's
+ * own fetch (Expo's) is in place.
+ */
+function resolveRelativeFetches() {
+  const current = globalThis.fetch;
+  if (!current || current.__zubra) return;
+  const resolving = (input, init) => {
+    if (typeof input === 'string' && !/^[a-z][a-z0-9+.-]*:/i.test(input)) input = new URL(input, globalThis.location.href).href;
+    return current(input, init);
+  };
+  resolving.__zubra = true;
+  try {
+    globalThis.fetch = resolving;
+  } catch { /* a fetch that can't be replaced: absolute URLs only */ }
+}
+
+/** A URL with the whole API: Expo's, or react-native-url-polyfill's for a bare React Native app. */
+function ensureURL() {
+  const works = () => {
+    try {
+      const url = new URL('/a?b=1#c', 'http://x.example/');
+      return url.pathname === '/a' && url.search === '?b=1' && url.hash === '#c';
+    } catch {
+      return false;
+    }
+  };
+  if (works()) return;
+  try {
+    require('react-native-url-polyfill/auto');
+  } catch { /* not installed */ }
+  if (!works()) throw new Error('@zubra/native needs a complete URL: use Expo, or install react-native-url-polyfill and import it first');
 }
 
 /** Match a URLPattern-style path (`/farms/:id`, `/docs/:path*`, `/tab/:tab?`) → params or null. */

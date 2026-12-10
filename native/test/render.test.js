@@ -84,3 +84,32 @@ test('a tap updates only the node that changed', async () => {
   assert.equal(count.props.style.color, 'rgb(0, 128, 0)');
   renderer.unmount();
 });
+
+const card = await component(`
+<style>
+  .stat { display: flex; flex-direction: column; gap: 4px; }
+  .row { display: flex; gap: 8px; }
+</style>
+<flex-card label="Open" value="5">
+  <div class="stat">
+    <span class="label">{label}</span>
+    <span class="value">{value}</span>
+  </div>
+  <p>Some <em>inline</em> text, <a href="/x">a link</a>.</p>
+  <div class="row"><span>a</span> <span>b</span></div>
+</flex-card>
+`);
+
+test('each child of a flex container is an item of its own; a block keeps a line of inline text together', async () => {
+  mount(card.tag);
+  await settle();
+  const engine = new StyleEngine(document);
+  let renderer;
+  await act(async () => { renderer = TestRenderer.create(React.createElement(DocumentView, { document, engine })); });
+  const all = renderer.root.findAll((n) => n.type === 'Text').map(textOf);
+  assert.ok(all.includes('Open') && all.includes('5'), `label and value apart: ${JSON.stringify(all)}`);
+  assert.ok(!all.some((t) => /Open\s*5/.test(t)), 'not one line');
+  assert.ok(all.includes('Some inline text, a link.'), 'the paragraph is one run of text');
+  assert.ok(all.includes('a') && all.includes('b') && !all.includes('a b'), 'flex row items apart');
+  renderer.unmount();
+});
