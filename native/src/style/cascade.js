@@ -81,6 +81,8 @@ function parsed(text) {
         let list = found.index.get(key);
         if (!list) found.index.set(key, (list = []));
         list.push({ rule, complex });
+        // Which elements can have a ::before or ::after: the keys of those rules' subjects.
+        if (subject.pseudoElement === 'before' || subject.pseudoElement === 'after') (found.pseudoKeys ??= new Set()).add(key);
       }
     }
     if (parsedCache.size > 200) parsedCache.clear();
@@ -126,6 +128,28 @@ export class StyleEngine {
 
   /** The sheets in force for elements in `root` (the document or a shadow root), in order. */
   sheetsFor(root) {
+    // The document's sheets change only with the epoch (a page shown, a component's sheet
+    // adopted): looked up once per epoch, not once per element.
+    if (this._sheets?.epoch === this.epoch && this._sheets.root === root) return this._sheets.list;
+    const list = this._collectSheets(root);
+    this._sheets = { epoch: this.epoch, root, list };
+    return list;
+  }
+
+  /** Whether any stylesheet could give `element` a ::before or ::after. */
+  mayHavePseudo(element) {
+    const keys = [];
+    for (const { sheet } of this.sheetsFor(this.document)) if (sheet.pseudoKeys) keys.push(sheet.pseudoKeys);
+    if (!keys.length) return false;
+    const has = (key) => keys.some((set) => set.has(key));
+    if (has('*') || has(element.localName)) return true;
+    const id = element.getAttribute('id');
+    if (id && has(`#${id}`)) return true;
+    const cls = element.getAttribute('class');
+    return !!cls && cls.split(/\s+/).some((name) => name && has(`.${name}`));
+  }
+
+  _collectSheets(root) {
     const sheets = [{ origin: UA, sheet: parsed(USER_AGENT_CSS) }];
     for (const text of this.appStyles) sheets.push({ origin: AUTHOR, sheet: parsed(text) });
     const doc = this.document;
@@ -142,7 +166,7 @@ export class StyleEngine {
    * The computed style of `element`, given its parent's (null at the top): `{ values, custom,
    * fontSize, color }`, where `values` maps longhand properties to their substituted values.
    */
-  compute(element, parent) {
+  compute(element, parent, { pseudo = null } = {}) {
     const root = element.getRootNode();
     const sheets = this.sheetsFor(root.nodeType === 11 ? root : this.document);
     // The host's own shadow sheets style it through :host.
@@ -169,7 +193,7 @@ export class StyleEngine {
           if (rule.scope.root && !scope) continue;
           if (rule.scope.limit && scope && limited(element, scope, rule.scope.limit)) continue;
         }
-        const context = { scope: scope ?? undefined, scopeRoot: scope ?? undefined, host: hostOf ?? shadow?.host };
+        const context = { scope: scope ?? undefined, scopeRoot: scope ?? undefined, host: hostOf ?? shadow?.host, pseudoElement: pseudo };
         if (!matchComplex(element, complex, context)) continue;
         matched.push({ rule, origin, specificity: complex.specificity, layer: rank(rule.layer), order: sheetIndex * 1e6 + rule.order });
       }
@@ -182,7 +206,7 @@ export class StyleEngine {
         declarations.push({ name, value, important, origin: m.origin, layer: m.layer, specificity: m.specificity, order: m.order, inline: false });
       }
     }
-    const inline = element.getAttribute('style');
+    const inline = pseudo ? null : element.getAttribute('style');
     if (inline) {
       let k = 0;
       for (const [name, value, important] of parseDeclarations(inline)) {
@@ -226,7 +250,7 @@ export class StyleEngine {
     const parentSize = parent?.fontSize ?? this.rootFontSize;
     let fontSize = parentSize;
     if (own.has('font-size')) fontSize = fontSizePx(values.get('font-size'), parentSize, this);
-    if (element.localName === 'html') this.rootFontSize = fontSize;
+    if (element.localName === 'html' && !pseudo) this.rootFontSize = fontSize;
 
     const parentColor = parent?.color ?? [0, 0, 0, 1];
     const colorValue = values.get('color');

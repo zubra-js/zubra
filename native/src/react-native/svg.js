@@ -162,14 +162,16 @@ const images = new Map(); // url → parsed <svg> element, or a promise of it, o
 export function svgImage(url, document, ready) {
   const found = images.get(url);
   if (found && !(found instanceof Promise)) return found;
+  if (found === null) return null;
+  if (/^data:/.test(url)) {
+    images.set(url, parseSvg(decodeDataURL(url), document));
+    return images.get(url);
+  }
   if (!found) {
     const pending = globalThis.fetch(url, { headers: { Accept: 'image/svg+xml' } })
       .then((r) => (r.ok ? r.text() : ''))
       .then((text) => {
-        const inert = document._inertDocument();
-        const holder = inert.createDocumentFragment();
-        parseInto(holder, text, inert);
-        const svg = holder.childNodes.find((n) => n.nodeType === 1 && n.localName === 'svg') ?? null;
+        const svg = parseSvg(text, document);
         images.set(url, svg);
         return svg;
       }, () => { images.set(url, null); return null; });
@@ -177,4 +179,23 @@ export function svgImage(url, document, ready) {
     pending.then(() => ready?.());
   } else found.then(() => ready?.());
   return null;
+}
+
+function parseSvg(text, document) {
+  const inert = document._inertDocument();
+  const holder = inert.createDocumentFragment();
+  parseInto(holder, text.replace(/<\?xml[^>]*\?>/, ''), inert);
+  return holder.childNodes.find((n) => n.nodeType === 1 && n.localName === 'svg') ?? null;
+}
+
+function decodeDataURL(url) {
+  const comma = url.indexOf(',');
+  const meta = url.slice(5, comma);
+  const body = url.slice(comma + 1);
+  if (/;base64$/i.test(meta)) return globalThis.atob(body);
+  try {
+    return decodeURIComponent(body);
+  } catch {
+    return body;
+  }
 }

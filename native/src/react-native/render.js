@@ -13,7 +13,7 @@ import { View, Text, TextInput, Pressable, Image, ScrollView, Modal, StyleSheet 
 import { watch, watchAttributes, touch, setFocus } from '../dom/nodes.js';
 import { InputEvent, Event, KeyboardEvent } from '../dom/events.js';
 import { viewStyle, textStyle, textLayout, gridColumns, displayOf } from '../style/native.js';
-import { renderSvg } from './svg.js';
+import { renderSvg, svgImage } from './svg.js';
 
 const h = React.createElement;
 const RenderContext = React.createContext(null);
@@ -90,6 +90,55 @@ function slotted(slot) {
   return assigned.some((n) => n.nodeType === 1 || n.data.trim()) ? assigned : slot.childNodes;
 }
 
+// ---- ::before and ::after --------------------------------------------------------------------
+
+const QUOTES = { 'open-quote': '\u201c', 'close-quote': '\u201d', 'no-open-quote': '', 'no-close-quote': '' };
+
+/** The text a `content` value generates, or null when it generates no box (none, normal). */
+export function contentText(value, element) {
+  if (value == null || value === 'none' || value === 'normal') return null;
+  // Alternative text (`content: "x" / "alt"`) is for screen readers.
+  const main = value.replace(/\s\/\s*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|attr\([^)]*\))\s*$/, '');
+  let out = '';
+  const token = /"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|attr\(\s*([\w-]+)[^)]*\)|(open-quote|close-quote|no-open-quote|no-close-quote)|counters?\([^)]*\)|url\([^)]*\)/g;
+  let found = false;
+  for (const m of main.matchAll(token)) {
+    found = true;
+    if (m[1] !== undefined || m[2] !== undefined) out += unescapeCss(m[1] ?? m[2]);
+    else if (m[3]) out += element.getAttribute(m[3]) ?? '';
+    else if (m[4]) out += QUOTES[m[4]];
+  }
+  return found ? out : null;
+}
+
+function unescapeCss(text) {
+  return text.replace(/\\([0-9a-fA-F]{1,6})\s?|\\([^\n])/g, (_, hex, char) => (hex ? String.fromCodePoint(parseInt(hex, 16)) : char));
+}
+
+/** An element's ::before or ::after: `{ which, computed, text }`, or null when it has none. */
+function pseudoOf(engine, element, computed, which) {
+  if (!engine.mayHavePseudo(element)) return null;
+  const cache = (element._pseudo ??= {});
+  const hit = cache[which];
+  if (hit && hit.parent === computed && hit.epoch === engine.epoch && hit.version === (element._styleVersion ?? 0)) return hit.value;
+  const pc = engine.compute(element, computed, { pseudo: which });
+  const text = contentText(pc.values.get('content'), element);
+  const value = text === null || displayOf(pc) === 'none' ? null : { which, computed: pc, text, element };
+  cache[which] = { parent: computed, epoch: engine.epoch, version: element._styleVersion ?? 0, value };
+  return value;
+}
+
+/** Whether a generated box is only text in the line (no size, image, or position of its own). */
+function isTextualPseudo(engine, pseudo) {
+  const pc = pseudo.computed;
+  if (displayOf(pc) !== 'inline') return false;
+  const mask = pc.values.get('mask-image');
+  const image = pc.values.get('background-image');
+  if ((mask && mask !== 'none') || (image && /url\(/.test(image))) return false;
+  const style = viewStyle(pc, engine);
+  return style.position !== 'absolute' && style.width === undefined && style.height === undefined && pseudo.text !== '';
+}
+
 /**
  * Whether an element is inline text: an inline element with no box of its own whose content is
  * text and more inline text. Those become nested <Text>; everything else is a view.
@@ -149,7 +198,15 @@ function itemsOf(engine, element, computed) {
       items.push({ kind: 'element', node, computed: c, inline: inline && !(display === 'inline' && hasBlockChild(engine, node, c)) });
     }
   };
+  const generated = (which) => {
+    const pseudo = pseudoOf(engine, element, computed, which);
+    if (!pseudo) return;
+    if (!blockify && isTextualPseudo(engine, pseudo)) pushText({ node: element, computed: pseudo.computed, pseudo });
+    else items.push({ kind: 'pseudo', pseudo, computed: pseudo.computed, inline: !blockify && displayOf(pseudo.computed).startsWith('inline') });
+  };
+  generated('before');
   visit(shownChildren(element), computed);
+  generated('after');
   return items;
 }
 
@@ -176,6 +233,11 @@ function runPieces(run) {
   let trailingSpace = true; // trims the run's leading whitespace
   const add = (entry) => {
     if (entry.br) { pieces.push({ br: true }); trailingSpace = true; return; }
+    if (entry.pseudo) {
+      pieces.push({ pseudo: entry.pseudo });
+      trailingSpace = /\s$/.test(entry.pseudo.text);
+      return;
+    }
     if (entry.node.nodeType === 3) {
       let text = collapse(entry.node.data, entry.computed);
       if (!keepsWhitespace(entry.computed)) {
@@ -204,7 +266,7 @@ function runPieces(run) {
 }
 
 function isBlankRun(run) {
-  return run.nodes.every((entry) => entry.node.nodeType === 3 && !entry.br && !keepsWhitespace(entry.computed) && !entry.node.data.trim());
+  return run.nodes.every((entry) => !entry.pseudo && entry.node.nodeType === 3 && !entry.br && !keepsWhitespace(entry.computed) && !entry.node.data.trim());
 }
 
 /** An inline element inside a run: a nested <Text> with its own style. */
@@ -215,6 +277,8 @@ const InlineText = React.memo(function InlineText({ node, parentComputed }) {
   const computed = computedOf(engine, node, parentComputed);
   const pieces = [];
   let leading = true;
+  const before = pseudoOf(engine, node, computed, 'before');
+  if (before?.text) pieces.push(h(Text, { key: 'before', style: textStyle(before.computed, engine) }, before.text));
   for (const child of node.childNodes) {
     if (child.nodeType === 3) {
       let text = collapse(child.data, computed);
@@ -228,6 +292,8 @@ const InlineText = React.memo(function InlineText({ node, parentComputed }) {
       pieces.push(h(InlineText, { key: keyOf(child), node: child, parentComputed: computed }));
     }
   }
+  const after = pseudoOf(engine, node, computed, 'after');
+  if (after?.text) pieces.push(h(Text, { key: 'after', style: textStyle(after.computed, engine) }, after.text));
   const pressable = node.localName === 'a' || node.localName === 'label' || node._listeners?.get('click')?.length;
   const background = viewStyle(computed, engine).backgroundColor;
   return h(Text, {
@@ -245,6 +311,7 @@ function renderRun(run, parentComputed, engine, key) {
   const children = pieces.map((piece, i) => {
     if (piece.br) return '\n';
     if (piece.text !== undefined) return piece.text;
+    if (piece.pseudo) return h(Text, { key: `${piece.pseudo.which}-${i}`, style: textStyle(piece.pseudo.computed, engine) }, piece.pseudo.text);
     return h(InlineText, { key: keyOf(piece.element), node: piece.element, parentComputed });
   });
   return h(Text, { key, style: textStyle(parentComputed, engine), ...(textLayout(parentComputed) ?? {}) }, ...children);
@@ -263,14 +330,17 @@ function renderContent(element, computed, engine, viewStyleOfParent) {
   let line = [];
   const flushLine = () => {
     if (!line.length) return;
-    const hasBoxes = line.some((item) => item.kind === 'element');
+    const hasBoxes = line.some((item) => item.kind === 'element' || item.kind === 'pseudo');
     if (!hasBoxes) {
       for (const item of line) out.push(renderRun(item, computed, engine, `run-${keyOf(item.nodes[0].node)}`));
     } else {
       const parts = line.map((item) => (item.kind === 'run'
         ? (isBlankRun(item) ? null : renderRun(item, computed, engine, `run-${keyOf(item.nodes[0].node)}`))
+        : item.kind === 'pseudo' ? h(PseudoView, { key: `${keyOf(item.pseudo.element)}-${item.pseudo.which}`, pseudo: item.pseudo, flexItem: false })
         : h(NodeView, { key: keyOf(item.node), node: item.node, parentComputed: computed })));
-      out.push(h(View, { key: `line-${keyOf(line[0].kind === 'run' ? line[0].nodes[0].node : line[0].node)}`, style: styles.line }, ...parts.filter(Boolean)));
+      const first = line[0];
+      const lineKey = first.kind === 'run' ? keyOf(first.nodes[0].node) : first.kind === 'pseudo' ? `${keyOf(first.pseudo.element)}-${first.pseudo.which}` : keyOf(first.node);
+      out.push(h(View, { key: `line-${lineKey}`, style: styles.line }, ...parts.filter(Boolean)));
     }
     line = [];
   };
@@ -283,6 +353,7 @@ function renderContent(element, computed, engine, viewStyleOfParent) {
     }
     if (!isFlex && !isGrid && item.inline) { line.push(item); continue; }
     flushLine();
+    if (item.kind === 'pseudo') { out.push(h(PseudoView, { key: `${keyOf(item.pseudo.element)}-${item.pseudo.which}`, pseudo: item.pseudo, flexItem: isFlex || isGrid })); continue; }
     out.push(h(NodeView, { key: keyOf(item.node), node: item.node, parentComputed: computed }));
   }
   flushLine();
@@ -329,6 +400,36 @@ function spanOf(item, total) {
   const range = /^\s*(\d+)\s*\/\s*(\d+)\s*$/.exec(column);
   if (range) return Math.min(total, Math.max(1, Number(range[2]) - Number(range[1])));
   return 1;
+}
+
+/**
+ * A generated box (::before or ::after with a size, an image or a position): its text, or the
+ * SVG its mask or background image names — a mask painted in the box's background color, as icon
+ * sets paint tab bars.
+ */
+function PseudoView({ pseudo, flexItem }) {
+  const { engine, document } = React.useContext(RenderContext);
+  const [, redraw] = React.useReducer((n) => n + 1, 0);
+  const pc = pseudo.computed;
+  const style = viewStyle(pc, engine, { flexItem });
+  const mask = pc.values.get('mask-image');
+  const background = pc.values.get('background-image');
+  const source = mask && mask !== 'none' ? mask : background && /url\(/.test(background) ? background : null;
+  const href = source && /url\(\s*(['"]?)(.*?)\1\s*\)/.exec(source)?.[2];
+  let image = null;
+  if (href) {
+    const url = /^data:/.test(href) ? href : new URL(href, globalThis.location?.href ?? 'http://localhost/').href;
+    const tint = mask && mask !== 'none' ? style.backgroundColor : undefined;
+    if (tint) delete style.backgroundColor;
+    if (/^data:image\/svg|\.svg(\?|#|$)/i.test(url)) {
+      const svg = svgImage(url, document, redraw);
+      if (svg) image = renderSvg(svg, { engine, computed: pc, style: { width: style.width ?? '100%', height: style.height ?? '100%' }, tint, computedOf });
+    } else if (!tint) {
+      image = h(Image, { source: { uri: url }, resizeMode: 'contain', style: { width: '100%', height: '100%' } });
+    }
+  }
+  const text = pseudo.text ? h(Text, { style: textStyle(pc, engine) }, pseudo.text) : null;
+  return h(View, { style, accessibilityElementsHidden: true, importantForAccessibility: 'no' }, image, text);
 }
 
 /** One element, as the view its tag and computed style call for. */

@@ -203,6 +203,9 @@ export function matches(element, selector, context = {}) {
 
 export function matchComplex(element, complex, context) {
   const { compounds, combinators } = complex;
+  // A pseudo-element belongs to the subject: `a::before` matches only when its ::before is asked
+  // for, and `a` only when the element itself is.
+  if ((compounds[compounds.length - 1].pseudoElement ?? null) !== (context.pseudoElement ?? null)) return false;
   return matchFrom(element, compounds, combinators, compounds.length - 1, context);
 }
 
@@ -244,8 +247,6 @@ function withinScope(element, root) {
 }
 
 function matchCompound(element, compound, context) {
-  if (compound.pseudoElement && !context.pseudoElement) return false;
-  if (context.pseudoElement && compound.pseudoElement && compound.pseudoElement !== context.pseudoElement) return false;
   for (const test of compound.tests) if (!matchTest(element, test, context)) return false;
   return true;
 }
@@ -256,9 +257,9 @@ function matchTest(element, test, context) {
     case 'class': return element.classList.contains(test.name);
     case 'id': return element.getAttribute('id') === test.name;
     case 'attr': return matchAttribute(element, test);
-    case 'not': return !test.list.some((c) => matchComplex(element, c, { ...context, scopeRoot: null }));
-    case 'is': case 'where': return test.list.some((c) => matchComplex(element, c, context));
-    case 'has': return test.list.some(({ combinator, selector }) => hasMatch(element, combinator, selector, context));
+    case 'not': return !test.list.some((c) => matchComplex(element, c, { ...context, scopeRoot: null, pseudoElement: null }));
+    case 'is': case 'where': return test.list.some((c) => matchComplex(element, c, { ...context, pseudoElement: null }));
+    case 'has': return test.list.some(({ combinator, selector }) => hasMatch(element, combinator, selector, { ...context, pseudoElement: null }));
     case 'scope': return context.scope ? element === context.scope : element === element.ownerDocument?.documentElement;
     case 'root': return element === element.ownerDocument?.documentElement;
     case 'host': return element === context.host && (!test.list || matches(element, test.list, {}));

@@ -74,6 +74,9 @@ for (const path of paths) {
   await app.navigate(path);
   await new Promise((r) => setTimeout(r, 80));
   AppRegistry.registerComponent('page', () => () => React.createElement(DocumentView, { document: app.document, engine: app.engine }));
+  // A first pass starts what the page fetches (images its CSS names); the second draws them.
+  renderToString(AppRegistry.getApplication('page', {}).element);
+  await new Promise((r) => setTimeout(r, 300));
   const { element, getStyleElement } = AppRegistry.getApplication('page', {});
   const name = `${String(n++).padStart(2, '0')}-${path.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'home'}.html`;
   writeFileSync(join(resolve(outDir), name), `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=390">${renderToString(getStyleElement())}<style>html,body,#root{margin:0;height:100%;font-family:Roboto,system-ui,sans-serif}body{max-width:390px}</style></head><body><div id="root" style="display:flex;min-height:100%">${renderToString(element)}</div></body></html>`);
