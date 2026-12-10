@@ -30,8 +30,19 @@
 <clients-page clients={[]}>
   <div class="page">
     <page-header heading="Clients" subtitle="{clients.length} businesses in five counties."></page-header>
-    <input class="search" type="search" placeholder="Search by name, person or town" aria-label="Search clients" value={query} oninput={(event) => (query = event.target.value)}>
-    <empty-state zb-if={shown.length === 0} heading="No matches" body="Nothing has “{query}” in it."></empty-state>
+    <input
+      class="search"
+      type="search"
+      placeholder="Search by name, person or town"
+      aria-label="Search clients"
+      value={query}
+      oninput={(event) => (query = event.target.value)}
+    >
+    <empty-state
+      zb-if={shown.length === 0}
+      heading="No matches"
+      body="Nothing has “{query}” in it."
+    ></empty-state>
     <div zb-else class="list">
       <zb-each items={shown} as="client" key={client.id}>
         <article class="card">

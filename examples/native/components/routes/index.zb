@@ -45,7 +45,12 @@
       <a slot="actions" class="button" href="/tasks#add">Add a task</a>
     </page-header>
     <div class="stats">
-      <stat-card label="Open tasks" value="{openCount}" note={late ? late + " late" : "on track"} tone={late ? "bad" : "good"}></stat-card>
+      <stat-card
+        label="Open tasks"
+        value="{openCount}"
+        note={late ? late + " late" : "on track"}
+        tone={late ? "bad" : "good"}
+      ></stat-card>
       <stat-card label="Done" value="{doneCount}" note="this week"></stat-card>
       <stat-card class="wide" label="Active clients" value="{activeClients}"></stat-card>
     </div>

@@ -585,11 +585,12 @@ jobs:
         working-directory: server
       - run: npm ci
         working-directory: native
+      # The example's server, which the native tests start.
+      - run: npm ci
+        working-directory: examples/native
       # The DOM, the style engine and the renderer, and the example end to end in Node.
       - run: npm test
         working-directory: native
-      - run: npm ci
-        working-directory: examples/native
       - run: npm ci
         working-directory: examples/native/app
       # The app's Android bundle, built by Expo and run against the example's server.

@@ -47,16 +47,28 @@
     <p zb-if={added} class="added" role="status">Added “{added}”.</p>
     <div class="tabs" role="group" aria-label="Show">
       <zb-each items={tabs} as="tab" key={tab.id}>
-        <button type="button" aria-pressed={filter === tab.id ? "true" : "false"} onclick={() => (filter = tab.id)}>{tab.label} · {counts[tab.id]}</button>
+        <button
+          type="button"
+          aria-pressed={filter === tab.id ? "true" : "false"}
+          onclick={() => (filter = tab.id)}
+        >{tab.label} · {counts[tab.id]}</button>
       </zb-each>
     </div>
     <p class="count">{shown.length} {shown.length === 1 ? "task" : "tasks"}</p>
-    <empty-state zb-if={shown.length === 0} heading="No tasks here" body="Try another tab, or add one below."></empty-state>
+    <empty-state
+      zb-if={shown.length === 0}
+      heading="No tasks here"
+      body="Try another tab, or add one below."
+    ></empty-state>
     <ul zb-else>
       <zb-each items={shown} as="task" key={task.id}>
         <li class:done={task.done}>
           <form method="post" action="/tasks/{task.id}/toggle">
-            <button class="tick" aria-pressed={task.done ? "true" : "false"} aria-label="Done: {task.title}">{task.done ? "✓" : ""}</button>
+            <button
+              class="tick"
+              aria-pressed={task.done ? "true" : "false"}
+              aria-label="Done: {task.title}"
+            >{task.done ? "✓" : ""}</button>
           </form>
           <span class="body">
             <a href="/tasks/{task.id}">{task.title}</a>
@@ -71,7 +83,15 @@
       <form method="post" action="/tasks" class="field-group">
         <div class="field">
           <label for="task-title">What needs doing</label>
-          <input id="task-title" name="title" required maxlength="120" placeholder="Call the bank about the account" value={title} oninput={(event) => (title = event.target.value)}>
+          <input
+            id="task-title"
+            name="title"
+            required
+            maxlength="120"
+            placeholder="Call the bank about the account"
+            value={title}
+            oninput={(event) => (title = event.target.value)}
+          >
         </div>
         <div class="field">
           <label for="task-client">For</label>
