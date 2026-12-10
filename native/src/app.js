@@ -257,6 +257,8 @@ export function createApp(options = {}) {
       body = new URLSearchParams(entries.map(([k, v]) => [k, isFile(v) ? v.name : String(v)])).toString();
       headers['Content-Type'] = 'application/x-www-form-urlencoded';
     }
+    // The page's origin, as a browser sends with a form post (servers check it against CSRF).
+    headers.Origin = new URL(globalThis.location.href).origin;
     const mine = ++generation;
     set({ status: 'loading', error: null });
     try {

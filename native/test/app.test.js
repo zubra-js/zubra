@@ -131,3 +131,20 @@ test('server scripts never run: data scripts stay, and a listed script runs its 
   assert.equal(app.document.querySelectorAll('script:not([type="application/json"])').length, 0);
   assert.deepEqual(ran, [['https://scripts.example/', true]], 'the listed script ran once, after the page was in place');
 });
+
+test('a form post carries the page’s Origin, as a browser’s does', async () => {
+  const seen = [];
+  const fetch = async (url, init) => {
+    seen.push({ url: String(url), method: init.method ?? 'GET', origin: init.headers?.Origin });
+    const html = init.method === 'POST' ? '<p>Saved</p>' : '<form method="post" action="/save"><input name="a" value="1"><button>Save</button></form>';
+    return new Response(html, { headers: { 'content-type': 'text/html' } });
+  };
+  const app = createApp({ server: 'https://origin.example', fetch });
+  await act(async () => { await app.start(); });
+  await act(async () => { app.document.querySelector('button').click(); await settle(); });
+  await waitFor(app, () => app.document.body.textContent.includes('Saved'));
+  const post = seen.find((r) => r.method === 'POST');
+  assert.equal(post.url, 'https://origin.example/save');
+  assert.equal(post.origin, 'https://origin.example');
+  assert.equal(seen[0].origin, undefined, 'not on a page load');
+});
