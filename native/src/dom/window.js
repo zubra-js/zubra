@@ -226,10 +226,15 @@ export function install({ url = 'http://localhost/', target = globalThis } = {})
   // Bubbling from the document reaches the window's listeners.
   document._parentFor = () => windowEvents;
   const define = (name, value) => {
+    // React Native 0.88 makes `window` (the global itself) read-only: a property that already
+    // holds the value, or that the platform has fixed, is left as it is.
+    if (window[name] === value) return;
     try {
       Object.defineProperty(window, name, { value, configurable: true, writable: true, enumerable: false });
     } catch {
-      window[name] = value;
+      try {
+        window[name] = value;
+      } catch { /* read-only on this platform: its own stays */ }
     }
   };
   const globals = {

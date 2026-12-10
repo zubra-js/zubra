@@ -82,3 +82,15 @@ test('events bubble and capture through the tree, and leave a shadow root only w
   root.firstChild.dispatchEvent(new Event('deep', { bubbles: true, composed: true }));
   assert.deepEqual(heard, ['inner'], 'only the composed one, retargeted to the host');
 });
+
+test('install works where the platform made window and self read-only (React Native 0.88)', async () => {
+  const { install } = await import('../src/dom/window.js');
+  const target = {};
+  for (const name of ['window', 'self']) Object.defineProperty(target, name, { value: target, writable: false, configurable: false, enumerable: true });
+  Object.defineProperty(target, 'fixedByPlatform', { value: 1, writable: false, configurable: false });
+  const window = install({ url: 'https://ro.example/', target });
+  assert.equal(window, target);
+  assert.equal(target.window, target);
+  assert.equal(target.document.location.href, 'https://ro.example/');
+  assert.equal(typeof target.customElements.define, 'function');
+});
