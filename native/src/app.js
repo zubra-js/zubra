@@ -215,7 +215,7 @@ export function createApp(options = {}) {
     if (!sameSite(action)) { external(action); return; }
     if (method !== 'post') {
       const url = new URL(action);
-      url.search = new URLSearchParams(entries.map(([k, v]) => [k, String(v)])).toString();
+      url.search = new URLSearchParams(entries.map(([k, v]) => [k, isFile(v) ? v.name : String(v)])).toString();
       return navigate(url.href);
     }
     if (!server) {
@@ -229,9 +229,11 @@ export function createApp(options = {}) {
     const headers = {};
     if (multipart && globalThis.__NativeFormData) {
       body = new globalThis.__NativeFormData();
-      for (const [k, v] of entries) body.append(k, typeof v === 'object' && v && 'uri' in v ? v : String(v));
+      // A chosen file uploads from its uri, as React Native's FormData sends it.
+      for (const [k, v] of entries) body.append(k, isFile(v) ? { uri: v.uri, name: v.name, type: v.type } : String(v));
     } else {
-      body = new URLSearchParams(entries.map(([k, v]) => [k, String(v)])).toString();
+      // Without multipart, a browser sends a file's name.
+      body = new URLSearchParams(entries.map(([k, v]) => [k, isFile(v) ? v.name : String(v)])).toString();
       headers['Content-Type'] = 'application/x-www-form-urlencoded';
     }
     const mine = ++generation;
@@ -322,6 +324,8 @@ function ensureURL() {
   } catch { /* not installed */ }
   if (!works()) throw new Error('@zubra/native needs a complete URL: use Expo, or install react-native-url-polyfill and import it first');
 }
+
+const isFile = (value) => typeof value === 'object' && value !== null && 'uri' in value;
 
 /** Match a URLPattern-style path (`/farms/:id`, `/docs/:path*`, `/tab/:tab?`) → params or null. */
 export function matchPath(pattern, path) {

@@ -23,8 +23,8 @@ export const tasks = [
 
 export const clientName = (id) => clients.find((c) => c.id === id)?.name ?? '';
 
-export function addTask({ title, client, priority }) {
-  const task = { id: String(next++), title: title.trim(), client: client ?? '', priority: priority || 'normal', due: today, done: false, notes: '' };
+export function addTask({ title, client, priority, due }) {
+  const task = { id: String(next++), title: title.trim(), client: client ?? '', priority: priority || 'normal', due: /^\d{4}-\d{2}-\d{2}$/.test(due ?? '') ? due : today, done: false, notes: '' };
   tasks.unshift(task);
   return task;
 }

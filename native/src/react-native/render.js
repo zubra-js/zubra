@@ -14,6 +14,7 @@ import { watch, watchAttributes, touch, setFocus } from '../dom/nodes.js';
 import { InputEvent, Event, KeyboardEvent } from '../dom/events.js';
 import { viewStyle, textStyle, textLayout, gridColumns, displayOf } from '../style/native.js';
 import { renderSvg, svgImage } from './svg.js';
+import { PickerInput, isPickerType } from './pickers.js';
 
 const h = React.createElement;
 const RenderContext = React.createContext(null);
@@ -588,15 +589,15 @@ function InputView({ node, computed, style, engine, multiline }) {
     return h(Pressable, { onPress: () => node.click(), disabled, style: ({ pressed }) => [style, pressed ? styles.pressed : null], accessibilityRole: 'button' },
       h(Text, { style: textStyle(computed, engine) }, node.value || (type === 'submit' ? 'Submit' : type === 'reset' ? 'Reset' : '')));
   }
-  if (type === 'file' || type === 'color' || type === 'range') {
-    return h(View, { style }, h(Text, { style: [textStyle(computed, engine), { opacity: 0.6 }] }, type === 'range' ? `${node.value}` : `(${type} picker not available)`));
+  if (isPickerType(type)) {
+    return h(PickerInput, { node, style, text: textStyle(computed, engine), disabled: disabled || node.hasAttribute('readonly'), testID: node.getAttribute('id') ?? node.getAttribute('name') ?? undefined });
   }
   const text = textStyle(computed, engine);
   const placeholderColor = 'rgba(113, 113, 122, 0.9)';
   return h(TextInput, {
     ref,
     value: node.value,
-    placeholder: node.getAttribute('placeholder') ?? (type === 'date' ? 'YYYY-MM-DD' : type === 'time' ? 'HH:MM' : undefined),
+    placeholder: node.getAttribute('placeholder') ?? undefined,
     placeholderTextColor: placeholderColor,
     editable: !disabled && !node.hasAttribute('readonly'),
     secureTextEntry: type === 'password',

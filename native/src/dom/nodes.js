@@ -1270,7 +1270,10 @@ export function formEntries(form, submitter = null) {
       if (control.checked) entries.push([name, control.getAttribute('value') ?? 'on']);
       continue;
     }
-    if (control.localName === 'input' && control.type === 'file') continue;
+    if (control.localName === 'input' && control.type === 'file') {
+      for (const file of control._files ?? []) entries.push([name, file]);
+      continue;
+    }
     if (control.localName === 'select') {
       for (const option of control.options) if (option.selected && !option.disabled) entries.push([name, option.value]);
       continue;
@@ -1389,12 +1392,14 @@ export class HTMLInputElement extends HTMLElement {
   set type(value) { this.setAttribute('type', value); }
   get value() {
     if (this.type === 'checkbox' || this.type === 'radio') return this.getAttribute('value') ?? 'on';
+    if (this.type === 'file') return this._files?.length ? `C:\\fakepath\\${this._files[0].name}` : '';
     if (this._dirtyValue) return this._value;
     const value = this.getAttribute('value') ?? '';
     return ['text', 'search', 'tel', 'url', 'email', 'password', 'hidden'].includes(this.type) ? value.replace(/[\r\n]/g, '') : value;
   }
   set value(next) {
     if (this.type === 'checkbox' || this.type === 'radio') { this.setAttribute('value', next); return; }
+    if (this.type === 'file') { if (next === '' || next == null) this._setFiles([]); return; }
     const text = next == null ? '' : String(next);
     if (this._dirtyValue && this._value === text) return;
     this._value = text;
@@ -1432,7 +1437,18 @@ export class HTMLInputElement extends HTMLElement {
   get maxLength() { return Number(this.getAttribute('maxlength') ?? -1); }
   get minLength() { return Number(this.getAttribute('minlength') ?? -1); }
   get autocomplete() { return this.getAttribute('autocomplete') ?? ''; }
-  get files() { return this._files ?? []; }
+  get files() {
+    if (this.type !== 'file') return null;
+    const list = [...(this._files ?? [])];
+    list.item = (index) => list[index] ?? null;
+    return list;
+  }
+  set files(list) { this._setFiles(list ? [...list] : []); }
+  /** What the phone's picker chose: File-like `{ uri, name, type, size }` (React Native uploads by uri). */
+  _setFiles(files) {
+    this._files = files.map((f) => ({ lastModified: Date.now(), size: 0, type: 'application/octet-stream', ...f }));
+    changed(this);
+  }
   get selectionStart() { return this.value.length; }
   get selectionEnd() { return this.value.length; }
   setSelectionRange() {}

@@ -34,7 +34,10 @@
     "@zubra/runtime": "6.0.6",
     "react": ">=19",
     "react-native": ">=0.79",
-    "react-native-svg": ">=15"
+    "react-native-svg": ">=15",
+    "@react-native-community/datetimepicker": ">=8",
+    "expo-document-picker": ">=13",
+    "expo-image-picker": ">=16"
   },
   "devDependencies": {
     "@zubra/runtime": "file:../runtime",
@@ -47,6 +50,15 @@
   },
   "peerDependenciesMeta": {
     "react-native-svg": {
+      "optional": true
+    },
+    "@react-native-community/datetimepicker": {
+      "optional": true
+    },
+    "expo-document-picker": {
+      "optional": true
+    },
+    "expo-image-picker": {
       "optional": true
     }
   }
