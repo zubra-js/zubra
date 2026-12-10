@@ -26,7 +26,8 @@
     "LICENSE"
   ],
   "scripts": {
-    "test": "node --import ./test/support/register.js --test \"test/*.test.js\""
+    "test": "node --import ./test/support/register.js --test \"test/*.test.js\"",
+    "preview": "node --import ./scripts/preview/register.js scripts/preview/preview.js"
   },
   "peerDependencies": {
     "@zubra/compiler": "6.0.6",
@@ -38,6 +39,8 @@
     "@zubra/runtime": "file:../runtime",
     "@zubra/compiler": "file:../compiler",
     "react": "19.3.1",
-    "react-test-renderer": "19.3.1"
+    "react-test-renderer": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-native-web": "0.21.4"
   }
 }

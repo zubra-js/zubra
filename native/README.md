@@ -64,6 +64,10 @@ The app on screen: the page, a bar while the next one loads, an error with a ret
 
 Compiles `.zb` files and pins `react`, `react-native`, `expo` and `@zubra/runtime` to the app's own copies (a linked package or a components folder beside the app would otherwise bring a second React into the bundle).
 
+## Previews
+
+`npm run preview -- <server> <components folder> <out folder> <path>…` draws pages as the phone would, through react-native-web, into HTML pages at a phone's width: what the app will show, without a phone. With the example's server running, `npm run preview -- http://localhost:3000 ../examples/native/components /tmp/preview / /tasks`. A `!module.js` among the paths runs that module's default export with the app (to sign in first, say).
+
 ## What doesn't work yet
 
 - Not yet seen on a phone or emulator: the tests run the app's real Android bundle with the native side stubbed (`examples/native/app`, `npm run test:bundle`), and everything else in Node.
