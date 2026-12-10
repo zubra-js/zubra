@@ -6,11 +6,12 @@
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
+import { fileURLToPath } from 'node:url';
 import { createZubra } from '@zubra/server';
 import { createRouter } from '@zubra/router';
 import { addTask, findTask } from './store.js';
 
-const components = new URL('./components', import.meta.url).pathname;
+const components = fileURLToPath(new URL('./components', import.meta.url));
 const zubra = createZubra({ components, inline: false });
 const router = await createRouter({
   zubra,
@@ -63,7 +64,7 @@ export const server = createServer(async (req, res) => {
   }
 });
 
-if (process.argv[1] === new URL(import.meta.url).pathname) {
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT ?? 3000);
   server.listen(port, '0.0.0.0', () => {
     const lan = Object.values(networkInterfaces()).flat().find((i) => i && i.family === 'IPv4' && !i.internal)?.address;

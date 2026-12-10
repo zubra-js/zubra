@@ -29,7 +29,8 @@ before(async () => {
   server = spawn(process.execPath, ['server.js'], { cwd: example, env: { ...process.env, PORT: String(port) }, stdio: ['ignore', 'pipe', 'inherit'] });
   await new Promise((resolve) => server.stdout.on('data', (c) => String(c).includes('Field HQ on') && resolve()));
   // The bundle, as `expo start` serves it to a phone (development, not minified).
-  execFileSync('npx', ['expo', 'export', '--platform', 'android', '--dev', '--no-minify', '--no-bytecode', '--output-dir', out], {
+  // Expo's command line run by this Node: npx itself is a .cmd on Windows, which needs a shell.
+  execFileSync(process.execPath, [require.resolve('expo/bin/cli'), 'export', '--platform', 'android', '--dev', '--no-minify', '--no-bytecode', '--output-dir', out], {
     cwd: app, env: { ...process.env, EXPO_PUBLIC_ZUBRA_SERVER: `http://127.0.0.1:${port}`, CI: '1' }, stdio: 'ignore',
   });
   const dir = `${out}/_expo/static/js/android`;
