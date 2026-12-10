@@ -118,3 +118,16 @@ test('a task ticked off with its form comes back done', async () => {
   await waitFor(app, () => app.document.querySelector('tasks-page') && !app.document.querySelector('tasks-page').querySelectorAll('.body a').some((a) => a.textContent === title));
   renderer.unmount();
 });
+
+test('server scripts never run: data scripts stay, and a listed script runs its bundled stand-in', async () => {
+  const html = `<!doctype html><html><head><script src="/assets/page.js" type="module"></script><script>globalThis.evaluated = true</script></head>
+    <body><script type="application/json" id="state">{"count":3}</script><p>Hi</p><script src="/other.js"></script></body></html>`;
+  const fetch = async () => new Response(html, { status: 200, headers: { 'content-type': 'text/html' } });
+  const ran = [];
+  const app = createApp({ server: 'https://scripts.example', fetch, scripts: { '/assets/page.js': ({ url, document }) => ran.push([url, document.getElementById('state') !== null]) } });
+  await act(async () => { await app.start(); });
+  assert.equal(globalThis.evaluated, undefined, 'an inline script is not evaluated');
+  assert.deepEqual(JSON.parse(app.document.getElementById('state').textContent), { count: 3 }, 'a JSON script stays for components to read');
+  assert.equal(app.document.querySelectorAll('script:not([type="application/json"])').length, 0);
+  assert.deepEqual(ran, [['https://scripts.example/', true]], 'the listed script ran once, after the page was in place');
+});

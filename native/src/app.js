@@ -96,8 +96,21 @@ export function createApp(options = {}) {
       }
     }
     const texts = await Promise.all(sheets);
-    // Scripts don't run: the components they would load are bundled into the app.
-    for (const script of body.querySelectorAll?.('script') ?? []) script.remove();
+    // Scripts from the server never run: code comes only from the app's bundle, where the
+    // components they would load already are. A data script (JSON) stays, for the components
+    // that read it; a script whose src the app lists in `scripts` runs its bundled stand-in.
+    const pageScripts = [];
+    for (const script of [...(head?.querySelectorAll('script') ?? []), ...(body.querySelectorAll?.('script') ?? [])]) {
+      const type = (script.getAttribute('type') ?? '').trim().toLowerCase();
+      if (/^application\/([\w.+-]+\+)?json$/.test(type)) continue;
+      const src = script.getAttribute('src');
+      if (src && options.scripts) {
+        const path = new URL(src, url);
+        const entry = options.scripts[path.pathname] ?? options.scripts[path.href];
+        if (typeof entry === 'function') pageScripts.push(entry);
+      }
+      script.remove();
+    }
     globalThis.location._set(url);
     const title = head?.querySelector('title')?.textContent;
     const target = document.body;
@@ -119,6 +132,13 @@ export function createApp(options = {}) {
     target.replaceChildren(content);
     engine.epoch++;
     focusAutofocus();
+    for (const run of pageScripts) {
+      try {
+        await run({ url, document });
+      } catch (error) {
+        globalThis.reportError?.(error);
+      }
+    }
   }
 
   function fragmentOf(doc, element) {
