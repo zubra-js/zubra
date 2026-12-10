@@ -125,6 +125,10 @@ export function expand(property, value) {
       return [['mask-image', image ? `url("${image[2]}")` : 'none']];
     }
     case '-webkit-mask-image': return [['mask-image', value]];
+    case 'container': {
+      const [name, type = 'normal'] = value.split('/').map((part) => part.trim());
+      return [['container-name', name || 'none'], ['container-type', type]];
+    }
     case 'list-style': return [['list-style-type', splitValue(value).find((p) => !/^(inside|outside)$/.test(p) && !p.startsWith('url(')) ?? 'disc']];
     case 'outline': case 'outline-offset': case 'transition': case 'animation': case 'will-change': case 'cursor': case 'user-select':
     case 'touch-action': case 'pointer-events': case 'scroll-behavior': case 'scroll-margin': case 'scroll-padding': case 'contain':

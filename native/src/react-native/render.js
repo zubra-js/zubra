@@ -42,15 +42,18 @@ function computedOf(engine, element, parent) {
  * Follow attribute and state changes: the element, everything under it and its later siblings
  * (selectors like `.open .x` and `.a + .b`) are styled again, and its parent lays it out again.
  */
+/** Style `node` and everything under it again. */
+function restyle(node) {
+  if (node.nodeType !== 1) return;
+  node._styleVersion = (node._styleVersion ?? 0) + 1;
+  touch(node);
+  for (const child of node.childNodes) restyle(child);
+  if (node._shadowRoot) for (const child of node._shadowRoot.childNodes) restyle(child);
+}
+
 export function trackStyles(engine, document) {
   return watchAttributes(document, (element) => {
-    const mark = (node) => {
-      if (node.nodeType !== 1) return;
-      node._styleVersion = (node._styleVersion ?? 0) + 1;
-      touch(node);
-      for (const child of node.childNodes) mark(child);
-      if (node._shadowRoot) for (const child of node._shadowRoot.childNodes) mark(child);
-    };
+    const mark = restyle;
     mark(element);
     for (let next = element.nextSibling; next; next = next.nextSibling) mark(next);
     const parent = element.parentNode;
@@ -463,6 +466,23 @@ export const NodeView = React.memo(function NodeView({ node, parentComputed }) {
   if (style.flexDirection === 'column' && !style.alignItems) {
     // Block flow: children fill the width (the web's block behaviour); inline-blocks shrink (their own alignSelf).
   }
+  // A query container is measured: its container queries were matched against an estimate of
+  // its width, and its content is styled again if the laid-out width tells otherwise.
+  const container = computed.values.get('container-type');
+  const onLayout = container && container !== 'normal' ? (event) => {
+    const { x, y, width, height } = event.nativeEvent.layout;
+    const before = node._layout?.width;
+    node._layout = { x, y, width, height };
+    if (before === undefined || Math.abs(before - width) > 1) {
+      const content = width - engine.inset(computed);
+      if (node._containerWidth === undefined || Math.abs(node._containerWidth - content) > 1) {
+        node._containerWidth = content;
+        engine.epoch++;
+        for (const child of shownChildren(node)) restyle(child);
+        touch(node);
+      }
+    }
+  } : undefined;
   const content = renderContent(node, computed, engine);
   const children = listMarker(node, computed, engine, content);
   const scrolls = scrollDirection(computed);
@@ -471,6 +491,7 @@ export const NodeView = React.memo(function NodeView({ node, parentComputed }) {
     const disabled = (tag === 'button' && node.matches(':disabled')) || node.getAttribute('aria-disabled') === 'true';
     return h(Pressable, {
       style: ({ pressed }) => [style, pressed && !disabled ? styles.pressed : null],
+      onLayout,
       onPress: () => node.click(),
       disabled,
       ...a11y,
@@ -479,9 +500,9 @@ export const NodeView = React.memo(function NodeView({ node, parentComputed }) {
     }, ...children);
   }
   if (scrolls) {
-    return h(ScrollView, { horizontal: scrolls === 'x', style: pick(style, ['margin', 'width', 'height', 'max', 'min', 'flex', 'align', 'border', 'background', 'position', 'top', 'left', 'right', 'bottom']), contentContainerStyle: { flexDirection: style.flexDirection, ...pick(style, ['padding', 'gap', 'rowGap', 'columnGap', 'alignItems', 'justifyContent', 'flexWrap']) }, ...a11y }, ...children);
+    return h(ScrollView, { onLayout, horizontal: scrolls === 'x', style: pick(style, ['margin', 'width', 'height', 'max', 'min', 'flex', 'align', 'border', 'background', 'position', 'top', 'left', 'right', 'bottom']), contentContainerStyle: { flexDirection: style.flexDirection, ...pick(style, ['padding', 'gap', 'rowGap', 'columnGap', 'alignItems', 'justifyContent', 'flexWrap']) }, ...a11y }, ...children);
   }
-  return h(View, { style, ...a11y }, ...children);
+  return h(View, { style, onLayout, ...a11y }, ...children);
 });
 
 function scrollDirection(computed) {

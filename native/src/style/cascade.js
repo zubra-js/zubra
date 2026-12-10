@@ -186,6 +186,7 @@ export class StyleEngine {
     sheets.forEach(({ origin, sheet, shadow, hostOf }, sheetIndex) => {
       for (const { rule, complex } of candidates(sheet, element)) {
         if (rule.media.length && !rule.media.every((q) => evaluateMedia(q, this.media))) continue;
+        if (rule.containers && !rule.containers.every((c) => this.containerMatches(c, parent))) continue;
         if (!rule.supports) continue;
         let scope = null;
         if (rule.scope) {
@@ -255,7 +256,49 @@ export class StyleEngine {
     const parentColor = parent?.color ?? [0, 0, 0, 1];
     const colorValue = values.get('color');
     const color = colorValue ? parseColor(colorValue, parentColor) ?? parentColor : parentColor;
-    return { values, custom, fontSize, color, element, own };
+    return { values, custom, fontSize, color, element, own, parent };
+  }
+
+  /**
+   * Whether a container query holds: against the nearest ancestor that is a query container
+   * (of that name, if it names one), at its laid-out width once the renderer has measured it
+   * and an estimate until then.
+   */
+  containerMatches({ name, query }, parent) {
+    for (let at = parent; at; at = at.parent) {
+      const type = at.values.get('container-type');
+      if (!type || type === 'normal') continue;
+      if (name && !(at.values.get('container-name') ?? '').split(/\s+/).includes(name)) continue;
+      const width = this.widthOf(at);
+      at.element._containerWidth = width;
+      return evaluateMedia(query.replace(/inline-size/g, 'width').replace(/block-size/g, 'height'), { width, height: this.media.height, dark: this.media.dark });
+    }
+    return false;
+  }
+
+  /** An element's content width: as laid out, or estimated from the screen and the boxes around it. */
+  widthOf(computed) {
+    const measured = computed.element._layout?.width;
+    if (measured) return measured - this.inset(computed);
+    const context = { fontSize: computed.fontSize, rootFontSize: this.rootFontSize, width: this.media.width, height: this.media.height };
+    const own = length(computed.values.get('width') ?? 'auto', context);
+    const outer = computed.parent ? this.widthOf(computed.parent) : this.media.width;
+    let width = typeof own === 'number' ? own : outer - this.margins(computed, context);
+    const max = length(computed.values.get('max-width') ?? 'none', { ...context, percentOf: outer });
+    if (typeof max === 'number') width = Math.min(width, max);
+    return Math.max(0, width - this.inset(computed));
+  }
+
+  margins(computed, context) {
+    const one = (name) => { const v = length(computed.values.get(name) ?? '0', context); return typeof v === 'number' ? v : 0; };
+    return one('margin-left') + one('margin-right');
+  }
+
+  inset(computed) {
+    const context = { fontSize: computed.fontSize, rootFontSize: this.rootFontSize, width: this.media.width, height: this.media.height };
+    const one = (name) => { const v = length(computed.values.get(name) ?? '0', context); return typeof v === 'number' ? v : 0; };
+    const border = (side) => ((computed.values.get(`border-${side}-style`) ?? 'none') === 'none' ? 0 : one(`border-${side}-width`));
+    return one('padding-left') + one('padding-right') + border('left') + border('right');
   }
 }
 

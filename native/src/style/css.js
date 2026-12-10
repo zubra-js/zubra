@@ -128,6 +128,14 @@ function parseBlock(text, context, layers, rules, state, origin) {
         parseBlock(body, { ...context, scope }, layers, rules, state, origin);
         continue;
       }
+      if (name === 'container') {
+        // `@container [name] (condition)`: matched against the nearest query container.
+        const m = /^([a-zA-Z_][\w-]*)?\s*(.*)$/s.exec(rest);
+        const named = m?.[1] && !/^(not|and|or)$/.test(m[1]) ? m[1] : null;
+        const condition = named ? m[2] : rest;
+        parseBlock(body, { ...context, containers: [...(context.containers ?? []), { name: named, query: condition.trim() }] }, layers, rules, state, origin);
+        continue;
+      }
       if (name === 'starting-style') continue;
       // @keyframes, @font-face, @property, @container, @page …: nothing a phone applies.
       continue;
@@ -163,7 +171,7 @@ function addRule(prelude, body, context, layers, rules, state, origin) {
     if (declarations.length) {
       rules.push({
         selector, text: selectorText, declarations, layer: context.layer, scope: context.scope,
-        media: context.media, supports: context.supports, order: state.order++, origin,
+        media: context.media, supports: context.supports, containers: context.containers ?? null, order: state.order++, origin,
       });
     }
   }

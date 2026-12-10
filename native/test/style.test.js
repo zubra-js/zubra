@@ -74,3 +74,20 @@ test('a grid centres with place-items: across and along', () => {
   assert.equal(view.alignItems, 'center');
   assert.equal(view.justifyContent, 'center');
 });
+
+test('container queries match the nearest query container’s width', () => {
+  const css = '.c { container-type: inline-size; padding: 0 20px; } .wide { width: 600px; } p { color: red; } @container (max-width: 500px) { p { color: blue; } } @container side (min-width: 1px) { p { font-size: 30px; } }';
+  // The phone is 390px wide: the container's content is 350px.
+  assert.equal(styled(css, '<div class="c"><p>a</p></div>', 'p').text.color, 'rgb(0, 0, 255)');
+  assert.equal(styled(css, '<div class="c wide"><p>a</p></div>', 'p').text.color, 'rgb(255, 0, 0)', 'wider than the query');
+  assert.equal(styled(css, '<p>a</p>', 'p').text.color, 'rgb(255, 0, 0)', 'no container: no match');
+  assert.notEqual(styled(css, '<div class="c"><p>a</p></div>', 'p').text.fontSize, 30, 'a named query needs a container of that name');
+  // Once laid out, the measured width counts.
+  const measured = styled(css, '<div class="c"><p>a</p></div>', 'p');
+  document.querySelector('.c')._layout = { width: 800 };
+  const again = new StyleEngine(document);
+  let c = null;
+  for (const element of [document.documentElement, document.body, document.querySelector('.c'), document.querySelector('p')]) c = again.compute(element, c);
+  assert.equal(textStyle(c, again).color, 'rgb(255, 0, 0)', 'measured at 800px');
+  assert.ok(measured);
+});
