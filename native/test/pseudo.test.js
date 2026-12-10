@@ -36,12 +36,14 @@ const tabs = await component(`
   nav a::before { content: ""; width: 24px; height: 24px; background: currentColor; mask: var(--icon) center / contain no-repeat; }
   nav a[href="/"] { --icon: url("data:image/svg+xml,${icon}"); }
   .gone::before { content: "never"; display: none; }
+  .note::before { content: "Note: "; font-weight: bold; }
 </style>
 <tab-bar>
   <label class="req">Name</label>
   <p><a class="more" href="/more">More</a></p>
   <nav><a href="/">Home</a></nav>
   <p class="gone">Plain</p>
+  <p class="note">bring the keys</p>
 </tab-bar>
 `);
 
@@ -56,6 +58,7 @@ test('::before and ::after: text joins its line, a sized box with a mask is an i
   assert.equal(flat(star.props.style).color, 'rgb(255, 0, 0)');
   assert.ok(texts.includes('→ More'), `generated text inside an inline link: ${JSON.stringify(texts)}`);
   assert.ok(texts.includes('Plain') && !texts.some((t) => t.includes('never')), 'display: none generates nothing');
+  assert.ok(texts.includes('Note: bring the keys'), 'a block’s generated text is the start of its line');
   const svg = renderer.root.findAll((n) => n.type === 'Svg')[0];
   assert.ok(svg, 'the mask image is drawn');
   assert.equal(svg.findByType('Path').props.fill, 'rgb(37, 99, 235)', 'in the box’s background color (currentColor)');

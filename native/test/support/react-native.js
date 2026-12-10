@@ -22,7 +22,7 @@ export const ScrollView = host('ScrollView');
 export const SafeAreaView = host('SafeAreaView');
 export const Modal = ({ visible, children }) => (visible ? React.createElement('Modal', null, children) : null);
 export const StatusBar = Object.assign(() => null, { currentHeight: 24 });
-export const StyleSheet = { create: (styles) => styles, flatten: (style) => [].concat(style).flat(Infinity).filter(Boolean).reduce((a, s) => ({ ...a, ...s }), {}), hairlineWidth: 1 };
+export const StyleSheet = { absoluteFill: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }, create: (styles) => styles, flatten: (style) => [].concat(style).flat(Infinity).filter(Boolean).reduce((a, s) => ({ ...a, ...s }), {}), hairlineWidth: 1 };
 export const Platform = { OS: 'android', select: (choices) => choices.android ?? choices.default };
 export const Dimensions = { get: () => ({ width: 390, height: 844, scale: 2, fontScale: 1 }), addEventListener: () => ({ remove() {} }) };
 export const useWindowDimensions = () => ({ width: 390, height: 844, scale: 2, fontScale: 1 });

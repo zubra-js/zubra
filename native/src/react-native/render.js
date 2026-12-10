@@ -436,17 +436,26 @@ function PseudoView({ pseudo, flexItem }) {
 }
 
 /** One element, as the view its tag and computed style call for. */
-export const NodeView = React.memo(function NodeView({ node, parentComputed }) {
+export const NodeView = React.memo(function NodeView({ node, parentComputed, inFixedLayer = false }) {
   const context = React.useContext(RenderContext);
   const { engine } = context;
   useNode(node);
   node._renders = (node._renders ?? 0) + 1; // how often it drew: the tests' measure of fine-grained updates
   const computed = computedOf(engine, node, parentComputed);
-  if (displayOf(computed) === 'none') return null;
+  const fixed = computed.values.get('position') === 'fixed';
+  // A fixed element is drawn in the document's top layer, against the screen, not in the page.
+  const entry = fixed && !inFixedLayer ? context.fixed.hold(node, parentComputed) : null;
+  React.useEffect(() => {
+    if (!entry) return undefined;
+    context.fixed.announce();
+    return () => context.fixed.release(node);
+  }, [entry, node, parentComputed]);
+  if (displayOf(computed) === 'none' || entry) return null;
   const parentDisplay = parentComputed ? displayOf(parentComputed) : 'block';
   const flexItem = /^(inline-)?(flex|grid)$/.test(parentDisplay);
+  const gridItem = /^(inline-)?grid$/.test(parentDisplay);
   const holdsBlocks = displayOf(computed) === 'inline' && hasBlockChild(engine, node, computed);
-  const style = viewStyle(computed, engine, { flexItem, holdsBlocks });
+  const style = viewStyle(computed, engine, { flexItem, gridItem, holdsBlocks });
   // A flex item no narrower than its longest word (the web's `min-width: auto`): one that is a
   // single word doesn't shrink at all.
   if (flexItem && !computed.values.has('flex-shrink') && !/\s/.test(node.textContent.trim()) && node.textContent.length < 40) style.flexShrink = 0;
@@ -700,8 +709,40 @@ function DialogView({ node, computed, style, engine }) {
  * Draw `node` (by default the document's body) and everything in it. `engine` is the StyleEngine
  * the app's computed styles come from.
  */
+/** The fixed elements of a page, held for the top layer. */
+function fixedLayer() {
+  const held = new Map(); // node → parentComputed
+  const listeners = new Set();
+  let version = 0;
+  return {
+    hold(node, parentComputed) {
+      const was = held.get(node);
+      if (was !== parentComputed) { held.set(node, parentComputed); version++; }
+      return node;
+    },
+    release(node) {
+      if (held.delete(node)) { version++; for (const listener of listeners) listener(); }
+    },
+    announce() { for (const listener of listeners) listener(); },
+    entries: () => [...held].filter(([node]) => node.isConnected),
+    subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
+    version: () => version,
+  };
+}
+
+/** The top layer: fixed elements over the page, against the screen's edges. */
+function FixedLayer() {
+  const { fixed } = React.useContext(RenderContext);
+  React.useSyncExternalStore(fixed.subscribe, fixed.version, fixed.version);
+  const entries = fixed.entries();
+  if (!entries.length) return null;
+  return h(View, { style: StyleSheet.absoluteFill ?? { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }, pointerEvents: 'box-none' },
+    ...entries.map(([node, parentComputed]) => h(NodeView, { key: keyOf(node), node, parentComputed, inFixedLayer: true })));
+}
+
 export function DocumentView({ document, engine, node = document.body, scroll = true, style }) {
   const inputs = React.useMemo(() => new Map(), []);
+  const fixed = React.useMemo(() => fixedLayer(), []);
   const [, rerender] = React.useReducer((n) => n + 1, 0);
   React.useEffect(() => trackStyles(engine, document), [engine, document]);
   React.useEffect(() => {
@@ -716,7 +757,7 @@ export function DocumentView({ document, engine, node = document.body, scroll = 
     return () => { document._onFocus = null; engine.onSheetsChanged = null; };
   }, [document, engine]);
   watchSheets(document, engine);
-  const value = React.useMemo(() => ({ engine, document, inputs }), [engine, document, inputs]);
+  const value = React.useMemo(() => ({ engine, document, inputs, fixed }), [engine, document, inputs, fixed]);
   const rootComputed = computedOf(engine, document.documentElement, null);
   const bodyComputed = node === document.body ? computedOf(engine, document.body, rootComputed) : null;
   const tree = node === document.body
@@ -724,9 +765,11 @@ export function DocumentView({ document, engine, node = document.body, scroll = 
     : h(NodeView, { node, parentComputed: computedOf(engine, node.parentNode, null) });
   const background = bodyComputed ? viewStyle(bodyComputed, engine).backgroundColor ?? viewStyle(rootComputed, engine).backgroundColor : undefined;
   return h(RenderContext.Provider, { value },
-    scroll
-      ? h(ScrollView, { style: [{ flex: 1, backgroundColor: background }, style], keyboardShouldPersistTaps: 'handled', contentInsetAdjustmentBehavior: 'automatic' }, tree)
-      : h(View, { style: [{ flex: 1, backgroundColor: background }, style] }, tree));
+    h(View, { style: [{ flex: 1, backgroundColor: background }, style] },
+      scroll
+        ? h(ScrollView, { style: { flex: 1 }, keyboardShouldPersistTaps: 'handled', contentInsetAdjustmentBehavior: 'automatic' }, tree)
+        : tree,
+      h(FixedLayer)));
 }
 
 // document.adoptedStyleSheets is assigned as components define themselves; notice each new sheet.

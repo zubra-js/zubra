@@ -91,3 +91,23 @@ test('container queries match the nearest query container’s width', () => {
   assert.equal(textStyle(c, again).color, 'rgb(255, 0, 0)', 'measured at 800px');
   assert.ok(measured);
 });
+
+test('inset shadows are kept; a grid item aligns across by justify-self', () => {
+  const { view } = styled('.i { box-shadow: inset 0 2px 0 #2563eb; }', '<div class="i"></div>', '.i');
+  assert.equal(view.boxShadow, 'inset 0 2px 0 rgb(37, 99, 235)');
+  const css = '.g { display: grid; } .a { align-self: start; } .j { justify-self: center; }';
+  const grid = (cls) => {
+    document.body.innerHTML = `<div class="g"><div class="${cls}"></div></div>`;
+    const engine = new StyleEngine(document);
+    let c = null;
+    for (const e of [document.documentElement, document.body, document.querySelector('.g'), document.querySelector(`.${cls}`)]) c = engine.compute(e, c);
+    return viewStyle(c, engine, { flexItem: true, gridItem: true });
+  };
+  document.head.innerHTML = `<style>${css}</style>`;
+  assert.equal(grid('a').alignSelf, undefined, 'align-self is along: it stays the full width');
+  assert.equal(grid('j').alignSelf, 'center');
+});
+
+test('align-self does nothing in block flow', () => {
+  assert.equal(styled('.s { align-self: start; }', '<div><div class="s"></div></div>', '.s').view.alignSelf, undefined);
+});

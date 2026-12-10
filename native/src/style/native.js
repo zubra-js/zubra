@@ -41,7 +41,7 @@ function color(value, computed) {
 }
 
 /** The React Native style for an element's box (a View). */
-export function viewStyle(computed, engine, { flexItem = false, holdsBlocks = false } = {}) {
+export function viewStyle(computed, engine, { flexItem = false, gridItem = false, holdsBlocks = false } = {}) {
   const v = computed.values;
   const context = lengthContext(computed, engine);
   const style = {};
@@ -97,8 +97,10 @@ export function viewStyle(computed, engine, { flexItem = false, holdsBlocks = fa
     const b = px(basis, context);
     if (b !== undefined && b !== 'auto') style.flexBasis = b;
   }
-  const alignSelf = v.get('align-self');
-  if (alignSelf && alignSelf !== 'auto') style.alignSelf = ALIGN[alignSelf] ?? 'auto';
+  // In a grid (drawn as a column), justify-self aligns across; align-self is along the column.
+  // In block flow neither does anything.
+  const alignSelf = !flexItem ? null : gridItem ? v.get('justify-self') : v.get('align-self');
+  if (alignSelf && alignSelf !== 'auto' && alignSelf !== 'normal') style.alignSelf = ALIGN[alignSelf] ?? 'auto';
   const order = v.get('order');
   if (order) style.order = Number(order);
 
@@ -213,7 +215,7 @@ function shadowWithColors(shadow, computed) {
     for (const part of parts) {
       const c = /^[a-z#]/i.test(part) && part !== 'inset' ? parseColor(part, computed.color) : null;
       if (c) { out.push(formatColor(c)); found = true; }
-      else if (part === 'inset') return null;
+      else if (part === 'inset') out.push('inset');
       else if (/^-?[\d.]+(px)?$/.test(part) || part === '0') out.push(part.endsWith('px') || part === '0' ? part : `${part}px`);
       else {
         const n = length(part, { fontSize: computed.fontSize, rootFontSize: 16 });

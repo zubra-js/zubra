@@ -140,3 +140,38 @@ test('a row added to a list draws the row; the rows already there do not draw ag
   assert.ok(renderer.root.findAll((n) => n.type === 'Text').map(textOf).includes('c'));
   renderer.unmount();
 });
+
+const bar = await component(`
+<script>
+  let count = 0
+  let shown = true
+</script>
+<style>
+  .tabs { position: fixed; left: 0; right: 0; bottom: 0; display: flex; }
+</style>
+<fixed-bar>
+  <p>Page</p>
+  <nav zb-if={shown} class="tabs"><button onclick={() => count++}>Tapped {count}</button></nav>
+  <button class="hide" onclick={() => (shown = false)}>Hide</button>
+</fixed-bar>
+`);
+
+test('a fixed element is drawn over the page against the screen, not in the scrolling content', async () => {
+  mount(bar.tag);
+  await settle();
+  let renderer;
+  await act(async () => { renderer = TestRenderer.create(React.createElement(DocumentView, { document, engine: new StyleEngine(document) })); await settle(); });
+  const scroll = renderer.root.findByType('ScrollView');
+  const inPage = scroll.findAll((n) => n.type === 'Text').map(textOf);
+  assert.ok(inPage.includes('Page') && !inPage.some((t) => t.startsWith('Tapped')), `not in the page: ${JSON.stringify(inPage)}`);
+  const tab = () => renderer.root.findAll((n) => n.type === 'Pressable' && textOf(n).startsWith('Tapped'))[0];
+  assert.ok(tab(), 'drawn in the top layer');
+  const nav = renderer.root.findAll((n) => n.type === 'View' && flat(n.props.style).bottom === 0)[0];
+  assert.equal(flat(nav.props.style).position, 'absolute');
+  await act(async () => { tab().props.onPress(); await settle(); });
+  assert.equal(textOf(tab()), 'Tapped 1', 'it updates there');
+  const hide = renderer.root.findAll((n) => n.type === 'Pressable' && textOf(n) === 'Hide')[0];
+  await act(async () => { hide.props.onPress(); await settle(); });
+  assert.equal(tab(), undefined, 'and leaves with its element');
+  renderer.unmount();
+});
