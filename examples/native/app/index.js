@@ -18,7 +18,7 @@ const server = process.env.EXPO_PUBLIC_ZUBRA_SERVER ?? `http://${host}:3000`;
 const app = createApp({ server });
 
 function FieldHQ() {
-  return [createElement(StatusBar, { key: 'bar', style: 'light' }), createElement(ZubraApp, { key: 'app', app })];
+  return [createElement(StatusBar, { key: 'bar', style: 'dark' }), createElement(ZubraApp, { key: 'app', app })];
 }
 
 registerRootComponent(FieldHQ);

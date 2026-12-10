@@ -28,6 +28,9 @@ Projects that use Zubra 2 the way an app would, each with its own README:
   work offline, and show who else is editing a card.
 - **[`extension/`](extension/)**: a Chrome extension (Manifest V3) with Zubra components in its
   popup, its options page, and a widget on other people's pages.
+- **[`native/`](native/)**, the phone one: a task and client app in potomac-hq's shape (a Node
+  server with `@zubra/router`, pages that load on the server, forms that post), and an Expo app
+  that shows those pages on Android and iOS with native views through `@zubra/native`.
 - **[`desktop/`](desktop/)**: a focus timer in Electron, with a sandboxed renderer under a strict
   Content Security Policy.
 
