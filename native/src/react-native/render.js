@@ -12,6 +12,7 @@ import React from 'react';
 import { Keyboard, View, Text, TextInput, Pressable, Image, ScrollView, Modal, StyleSheet, Animated } from 'react-native';
 import { watch, watchAttributes, watchChildren, touch, setFocus } from '../dom/nodes.js';
 import { InputEvent, Event, KeyboardEvent } from '../dom/events.js';
+import { hasChanged } from '../dom/selectors.js';
 import { viewStyle, textStyle, textLayout, gridColumns, displayOf } from '../style/native.js';
 import { renderSvg, svgImage } from './svg.js';
 import { styleOf, animatedStyle } from '../style/motion.js';
@@ -57,9 +58,15 @@ export function trackStyles(engine, document) {
     if (parent?.nodeType === 1) touch(parent);
     else if (parent?.host) touch(parent.host);
   };
-  /** The elements around a change that a rule with `:has()` asks about. */
+  // The elements around a change that a rule with `:has()` asks about: styled again when the
+  // answer is another one, once the changes are all made.
+  const asked = new Set();
   const around = (from) => {
-    for (let up = from; up; up = up.parentNode ?? up.host) if (up.nodeType === 1 && engine.asksInside(up)) again(up);
+    for (let up = from; up; up = up.parentNode ?? up.host) {
+      if (!up._has) continue;
+      if (!asked.size) queueMicrotask(() => { for (const element of asked) if (hasChanged(element)) again(element); asked.clear(); });
+      asked.add(up);
+    }
   };
   const attributes = watchAttributes(document, (element) => {
     again(element);
@@ -518,8 +525,10 @@ function GridRows({ rendered, spans, columns, computed, engine }) {
     const cell = fr ? { flexGrow: fr, flexShrink: 1, flexBasis: 0, minWidth: 0 } : fixed ? { width: fixed } : { flexShrink: tracks[0]?.max ? 0 : 1, minWidth: Math.max(widths[column] ?? 0, tracks[0]?.min ?? 0) || undefined };
     const measured = auto && span === 1 && several ? {
       onLayout: (event) => {
-        const width = Math.ceil(event.nativeEvent.layout.width);
-        setWidths((was) => (width > (was[column] ?? 0) ? { ...was, [column]: width } : was));
+        // (Wider by more than a pixel's rounding: a cell made this wide is laid out on the
+        // screen's own pixels, and reports a little more.)
+        const { width } = event.nativeEvent.layout;
+        setWidths((was) => (width > (was[column] ?? 0) + 0.75 ? { ...was, [column]: width } : was));
       },
     } : null;
     row.push(h(View, { key: `cell-${index}`, style: { position: 'static', ...cell }, ...measured }, child));
@@ -585,10 +594,11 @@ export const NodeView = React.memo(function NodeView({ node, parentComputed, inF
   // A fixed element is drawn in the document's top layer, against the screen, not in the page.
   const entry = fixed && !inFixedLayer ? context.fixed.hold(node, parentComputed) : null;
   React.useEffect(() => {
-    if (!entry) return undefined;
-    context.fixed.announce();
-    return () => context.fixed.release(node);
+    if (entry) context.fixed.announce();
   }, [entry, node, parentComputed]);
+  // (Let go of when it leaves, or isn't fixed any more: not each time it's styled again, when
+  // it has just been taken hold of.)
+  React.useEffect(() => (entry ? () => context.fixed.release(node) : undefined), [entry, node]);
   if (displayOf(computed) === 'none' || entry) return null;
   if (computed.values.get('position') === 'sticky' && !inSticky && context.scroll) {
     return h(StickyView, { node, parentComputed, top: length(computed.values.get('top'), { fontSize: computed.fontSize, rootFontSize: engine.rootFontSize }) });
@@ -628,7 +638,7 @@ export const NodeView = React.memo(function NodeView({ node, parentComputed, inF
       const content = width - engine.inset(computed);
       if (node._containerWidth === undefined || Math.abs(node._containerWidth - content) > 1) {
         node._containerWidth = content;
-        engine.epoch++;
+        // What's in it is styled again: not the page around it, which this doesn't touch.
         for (const child of shownChildren(node)) restyle(child);
         touch(node);
       }

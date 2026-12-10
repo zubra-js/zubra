@@ -111,7 +111,7 @@ function indexRules(sheets, media, before = null) {
   const layers = before ? before.layers.slice() : [];
   for (const { sheet } of sheets) for (const layer of sheet.layers) if (!layers.includes(layer)) layers.push(layer);
   const rank = new Map(layers.map((layer, i) => [layer, i]));
-  const index = { layers, sheets: (before?.sheets ?? 0) + sheets.length, element: new Map(), before: new Map(), after: new Map(), starting: false, inside: before?.inside.slice() ?? [], place: before?.place.slice() ?? [] };
+  const index = { layers, sheets: (before?.sheets ?? 0) + sheets.length, element: new Map(), before: new Map(), after: new Map(), starting: false, place: before?.place.slice() ?? [] };
   const queries = new Map();
   const holds = (query) => {
     let found = queries.get(query);
@@ -125,9 +125,7 @@ function indexRules(sheets, media, before = null) {
       if (!rule.supports || !rule.media.every(holds)) continue;
       const layer = rule.layer === null ? Infinity : rank.get(rule.layer) ?? layers.length;
       for (const complex of rule.selector) {
-        const { inside, place } = (complex.dependents ??= dependents(complex));
-        index.inside.push(...inside);
-        index.place.push(...place);
+        index.place.push(...(complex.dependents ??= dependents(complex)));
         const subject = complex.compounds[complex.compounds.length - 1];
         const of = subject.pseudoElement ? index[subject.pseudoElement] : index.element;
         // (::placeholder, ::marker, ::selection: nothing a phone draws.)
@@ -181,11 +179,6 @@ export class StyleEngine {
   /** Whether any stylesheet has a `@starting-style` rule (where first transitions start from). */
   hasStartingStyle() {
     return this._documentIndex().starting;
-  }
-
-  /** Whether a rule asks what's inside `element` (`:has()`): a change in there can restyle it. */
-  asksInside(element) {
-    return this._documentIndex().inside.some((complex) => matchComplex(element, complex, {}));
   }
 
   /** Whether a rule asks where `element` is among its siblings: one coming or going can restyle it. */
@@ -362,8 +355,9 @@ export class StyleEngine {
       const type = at.values.get('container-type');
       if (!type || type === 'normal') continue;
       if (name && !(at.values.get('container-name') ?? '').split(/\s+/).includes(name)) continue;
-      // (Its width is asked for by every container rule under it: worked out once an epoch.)
-      if (at.width?.epoch !== this.epoch) at.width = { epoch: this.epoch, is: this.widthOf(at) };
+      // (Its width is asked for by every container rule under it: worked out once for each layout.)
+      const laidOut = at.element._layout ?? null;
+      if (at.width?.laidOut !== laidOut) at.width = { laidOut, is: this.widthOf(at) };
       const width = at.width.is;
       at.element._containerWidth = width;
       return evaluateMedia(query.replace(/inline-size/g, 'width').replace(/block-size/g, 'height'), { width, height: this.media.height, dark: this.media.dark });

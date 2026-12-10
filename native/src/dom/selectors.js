@@ -199,21 +199,18 @@ const BY_PLACE = /^(first|last|only|nth)-|^empty$/;
 const asksPlace = (test) => BY_PLACE.test(test.kind) || (test.list ?? []).some((c) => (c.compounds ?? []).some((compound) => compound.tests.some(asksPlace)) || (c.combinators ?? []).some((x) => x === '+' || x === '~'));
 
 /**
- * The elements a selector asks something of that changes without them changing: what's inside
- * them (`:has()`), and where they are among their siblings (`:first-child`, `a + b`, `:empty`).
- * Each as a selector of the rest that's asked of it: an element that doesn't match that needn't
- * be styled again.
+ * The elements a selector asks their place among their siblings (`:first-child`, `a + b`, `:empty`):
+ * one coming or going can restyle them. Each as a selector of the rest that's asked of it: an
+ * element that doesn't match that needn't be styled again.
  */
 export function dependents(complex) {
-  const inside = [];
   const place = [];
-  const alone = (compound, tests) => ({ compounds: [{ tests, pseudoElement: null }], combinators: [], specificity: [0, 0, 0] });
   complex.compounds.forEach((compound, i) => {
-    const rest = compound.tests.filter((test) => !asksInside(test) && !asksPlace(test) && test.kind !== 'scope');
-    if (compound.tests.some(asksInside)) inside.push(alone(compound, rest));
-    if (compound.tests.some(asksPlace) || complex.combinators[i - 1] === '+' || complex.combinators[i - 1] === '~') place.push(alone(compound, rest));
+    if (!compound.tests.some(asksPlace) && complex.combinators[i - 1] !== '+' && complex.combinators[i - 1] !== '~') return;
+    const tests = compound.tests.filter((test) => !asksInside(test) && !asksPlace(test) && test.kind !== 'scope');
+    place.push({ compounds: [{ tests, pseudoElement: null }], combinators: [], specificity: [0, 0, 0] });
   });
-  return { inside, place };
+  return place;
 }
 
 // ---- matching --------------------------------------------------------------------------------
@@ -307,7 +304,12 @@ function matchTest(element, test, context) {
     case 'attr': return matchAttribute(element, test);
     case 'not': return !test.list.some((c) => matchComplex(element, c, { ...context, scopeRoot: null, pseudoElement: null }));
     case 'is': case 'where': return test.list.some((c) => matchComplex(element, c, { ...context, pseudoElement: null }));
-    case 'has': return test.list.some(({ combinator, selector }) => hasMatch(element, combinator, selector, { ...context, pseudoElement: null }));
+    case 'has': {
+      const found = has(element, test, context);
+      // Kept, to tell when a change inside the element changes the answer.
+      (element._has ??= new Map()).set(test, { found, context });
+      return found;
+    }
     case 'scope': return context.scope ? element === context.scope : element === element.ownerDocument?.documentElement;
     case 'root': return element === element.ownerDocument?.documentElement;
     case 'host': return element === context.host && (!test.list || matches(element, test.list, {}));
@@ -347,6 +349,14 @@ function matchTest(element, test, context) {
     case 'link': case 'any-link': return element.localName === 'a' && element.hasAttribute('href');
     default: return false; // :hover, :active, :visited, :target, :never …
   }
+}
+
+const has = (element, test, context) => test.list.some(({ combinator, selector }) => hasMatch(element, combinator, selector, { ...context, pseudoElement: null }));
+
+/** Whether a `:has()` asked of `element` would be answered otherwise now. */
+export function hasChanged(element) {
+  for (const [test, { found, context }] of element._has ?? []) if (has(element, test, context) !== found) return true;
+  return false;
 }
 
 function hasMatch(element, combinator, selector, context) {

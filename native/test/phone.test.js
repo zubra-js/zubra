@@ -270,7 +270,10 @@ test('a grid column as wide as its content is as wide in every row', async () =>
   await page.do(() => cells()[0].props.onLayout({ nativeEvent: { layout: { width: 20 } } }));
   await page.do(() => cells()[1].props.onLayout({ nativeEvent: { layout: { width: 63.2 } } }));
   await page.do(() => cells()[0].props.onLayout({ nativeEvent: { layout: { width: 30 } } }));
-  assert.deepEqual(cells().map((n) => flat(n.props.style).minWidth), [64, 64]);
+  assert.deepEqual(cells().map((n) => flat(n.props.style).minWidth), [63.2, 63.2]);
+  // As a phone lays it out, on its own pixels: that's not wider.
+  await page.do(() => cells()[1].props.onLayout({ nativeEvent: { layout: { width: 63.62 } } }));
+  assert.deepEqual(cells().map((n) => flat(n.props.style).minWidth), [63.2, 63.2]);
   await page.do(() => { document.querySelector('dl').style.gridTemplateColumns = 'minmax(80px, max-content) 1fr'; });
   assert.deepEqual(cells().map((n) => flat(n.props.style).minWidth), [80, 80]);
   page.renderer.unmount();
@@ -374,13 +377,18 @@ test('what’s wrong with a field is said on the screen', async () => {
 });
 
 test('a container’s width is worked out again once it’s been laid out', async () => {
-  const page = await draw('main { container-type: inline-size; } p { color: red; } @container (min-width: 700px) { p { color: blue; } }', '<main id="m"><p>a</p></main>');
+  const page = await draw('#out { color: black; } main { container-type: inline-size; } p { color: red; } @container (min-width: 700px) { p { color: blue; } }', '<u id="out">out</u><main id="m"><p>a</p></main>');
+  let outside = 0;
+  const compute = page.engine.compute.bind(page.engine);
+  page.engine.compute = (element, ...rest) => { if (element.id === 'out') outside++; return compute(element, ...rest); };
   const color = () => flat(page.text('a').props.style).color;
   assert.equal(color(), 'rgb(255, 0, 0)');
   for (const [width, is] of [[800, 'rgb(0, 0, 255)'], [300, 'rgb(255, 0, 0)']]) {
     await page.do(() => page.all('View').find((n) => n.props.testID === 'm').props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width, height: 9 } } }));
     assert.equal(color(), is);
   }
+  await page.do(() => page.engine.onSheetsChanged());
+  assert.equal(outside, 0, 'what’s outside it isn’t styled again');
   page.renderer.unmount();
 });
 
@@ -451,9 +459,19 @@ test('one coming or going restyles the ones whose place it changes, and what has
   page.renderer.unmount();
 });
 
+test('one coming restyles the one after it, when a rule asks (a + b)', async () => {
+  const page = await draw('b { color: black; } i + b { color: blue; }', '<p><u>u</u><b>b</b></p>');
+  await page.do(() => document.querySelector('b').before(document.createElement('i')));
+  assert.equal(flat(page.text('b').props.style).color, 'rgb(0, 0, 255)');
+  page.renderer.unmount();
+});
+
 test('one coming or going restyles what it’s inside, when a rule asks (:has)', async () => {
   const page = await draw('section { display: none; } div:has(.new) section { display: block; }', '<div><section>shown</section><ul></ul></div>');
   assert.equal(page.text('shown'), undefined);
+  const version = document.querySelector('div')._styleVersion;
+  await page.do(() => { document.querySelector('ul').innerHTML = '<li>o</li>'; });
+  assert.equal(document.querySelector('div')._styleVersion, version, 'the answer’s the same: nothing to style again');
   await page.do(() => { document.querySelector('ul').innerHTML = '<li class="new">n</li>'; });
   assert.ok(page.text('shown'));
   page.renderer.unmount();
@@ -465,5 +483,18 @@ test('what scrolls sideways lays its content out in its content', async () => {
   const style = flat(view.props.style);
   assert.deepEqual([style.alignItems, style.flexDirection, style.alignSelf], [undefined, undefined, undefined]);
   assert.equal(flat(view.props.contentContainerStyle).alignItems, 'flex-start');
+  page.renderer.unmount();
+});
+
+test('a fixed element stays on the screen when the page is styled again', async () => {
+  const page = await draw('nav { position: fixed; bottom: 0; color: black; } @media (prefers-color-scheme: dark) { body { color: white; } nav { color: blue; } .gone { position: static; } }', '<nav>tabs</nav>');
+  assert.ok(page.text('tabs'));
+  await page.do(() => { page.engine.media = { ...page.engine.media, dark: true }; page.engine.epoch++; page.engine.onSheetsChanged(); });
+  assert.equal(flat(page.text('tabs').props.style).color, 'rgb(0, 0, 255)');
+  // No longer fixed: in the page, and only there.
+  await page.do(() => { document.querySelector('nav').className = 'gone'; });
+  assert.equal(page.all('Text').filter((n) => textOf(n) === 'tabs').length, 1);
+  await page.do(() => document.querySelector('nav').remove());
+  assert.equal(page.text('tabs'), undefined);
   page.renderer.unmount();
 });
