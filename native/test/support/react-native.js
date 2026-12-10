@@ -1,0 +1,34 @@
+// A stand-in for react-native in Node tests: each component renders a host element of its own
+// name, so react-test-renderer's tree shows what the renderer asked React Native to draw.
+import React from 'react';
+
+const host = (name) => {
+  const Component = React.forwardRef(function Host(props, ref) {
+    React.useImperativeHandle(ref, () => ({ focus() { Component.focused = props; }, blur() {}, isFocused: () => false }), [props]);
+    const { children, ...rest } = props;
+    const style = typeof rest.style === 'function' ? rest.style({ pressed: false }) : rest.style;
+    return React.createElement(name, { ...rest, style }, children);
+  });
+  Component.displayName = name;
+  return Component;
+};
+
+export const View = host('View');
+export const Text = host('Text');
+export const TextInput = host('TextInput');
+export const Pressable = host('Pressable');
+export const Image = host('Image');
+export const ScrollView = host('ScrollView');
+export const SafeAreaView = host('SafeAreaView');
+export const Modal = ({ visible, children }) => (visible ? React.createElement('Modal', null, children) : null);
+export const StatusBar = Object.assign(() => null, { currentHeight: 24 });
+export const StyleSheet = { create: (styles) => styles, flatten: (style) => [].concat(style).flat(Infinity).filter(Boolean).reduce((a, s) => ({ ...a, ...s }), {}), hairlineWidth: 1 };
+export const Platform = { OS: 'android', select: (choices) => choices.android ?? choices.default };
+export const Dimensions = { get: () => ({ width: 390, height: 844, scale: 2, fontScale: 1 }), addEventListener: () => ({ remove() {} }) };
+export const useWindowDimensions = () => ({ width: 390, height: 844, scale: 2, fontScale: 1 });
+export const useColorScheme = () => 'light';
+export const BackHandler = { addEventListener: () => ({ remove() {} }) };
+export const Linking = { opened: [], openURL(url) { this.opened.push(url); return Promise.resolve(); } };
+export const Appearance = { getColorScheme: () => 'light' };
+export const I18nManager = { isRTL: false };
+export default { View, Text, TextInput, Pressable, Image, ScrollView, Modal, StyleSheet, Platform, Dimensions };

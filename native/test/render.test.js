@@ -1,0 +1,86 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { component, settle } from './support/setup.js';
+import React from 'react';
+import TestRenderer, { act } from 'react-test-renderer';
+import { DocumentView } from '../src/react-native/render.js';
+import { StyleEngine } from '../src/style/index.js';
+
+const counter = await component(`
+<script>
+  let count = 0
+</script>
+<style>
+  :scope { display: block; }
+  .card { display: flex; flex-direction: column; gap: 0.5rem; padding: 1rem; border: 1px solid oklch(0.9 0 0); border-radius: 0.5rem; }
+  h2 { margin: 0; font-size: 1.25rem; }
+  button { padding: 0.5rem 1rem; background: #2563eb; color: white; border: 0; border-radius: 999px; }
+  .done { color: green; }
+</style>
+<native-counter label="Clicks">
+  <div class="card">
+    <h2>{label}</h2>
+    <p>You clicked <strong class={count > 2 ? "done" : ""}>{count}</strong> times.</p>
+    <button onclick={() => count++}>Add one</button>
+  </div>
+</native-counter>
+`);
+
+function mount(tag, props = {}) {
+  document.body.replaceChildren();
+  const element = document.createElement(tag);
+  Object.assign(element, props);
+  document.body.append(element);
+  return element;
+}
+
+const flat = (style) => [].concat(style).flat(Infinity).filter(Boolean).reduce((a, s) => ({ ...a, ...s }), {});
+
+const textOf = (instance) => {
+  if (typeof instance === 'string') return instance;
+  return (instance.children ?? []).map(textOf).join('');
+};
+
+test('a component renders as native views, styled by its stylesheet', async () => {
+  const element = mount(counter.tag);
+  await settle();
+  const engine = new StyleEngine(document);
+  let renderer;
+  await act(async () => { renderer = TestRenderer.create(React.createElement(DocumentView, { document, engine })); });
+  const root = renderer.root;
+  const heading = root.findAll((n) => n.type === 'Text' && textOf(n) === 'Clicks')[0];
+  assert.ok(heading, 'the heading is a Text');
+  assert.equal(heading.props.style.fontSize, 20);
+  assert.equal(heading.props.style.fontWeight, '700');
+  const paragraph = root.findAll((n) => n.type === 'Text' && textOf(n).startsWith('You clicked'))[0];
+  assert.equal(textOf(paragraph), 'You clicked 0 times.');
+  const button = root.findAll((n) => n.type === 'Pressable')[0];
+  assert.equal(flat(button.props.style).backgroundColor, 'rgb(37, 99, 235)');
+  const card = root.findAll((n) => n.type === 'View' && n.props.style?.borderTopLeftRadius === 8)[0];
+  assert.equal(card.props.style.rowGap, 8);
+  assert.equal(card.props.style.borderTopColor, 'rgb(222, 222, 222)');
+  renderer.unmount();
+});
+
+test('a tap updates only the node that changed', async () => {
+  const element = mount(counter.tag);
+  await settle();
+  const engine = new StyleEngine(document);
+  let renderer;
+  await act(async () => { renderer = TestRenderer.create(React.createElement(DocumentView, { document, engine })); });
+  const card = element.querySelector('.card');
+  const strong = element.querySelector('strong');
+  const before = { card: card._renders, host: element._renders, strong: strong._renders };
+  const button = renderer.root.findAll((n) => n.type === 'Pressable')[0];
+  await act(async () => { button.props.onPress(); await settle(); });
+  const paragraph = renderer.root.findAll((n) => n.type === 'Text' && textOf(n).startsWith('You clicked'))[0];
+  assert.equal(textOf(paragraph), 'You clicked 1 times.');
+  assert.equal(card._renders, before.card, 'the card did not render again');
+  assert.equal(element._renders, before.host, 'the component did not render again');
+  assert.ok(strong._renders > before.strong, 'the changed text did');
+  // A class change restyles: three more taps make the count green.
+  await act(async () => { button.props.onPress(); button.props.onPress(); button.props.onPress(); await settle(); });
+  const count = renderer.root.findAll((n) => n.type === 'Text' && textOf(n) === '4')[0];
+  assert.equal(count.props.style.color, 'rgb(0, 128, 0)');
+  renderer.unmount();
+});

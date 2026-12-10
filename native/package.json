@@ -1,0 +1,43 @@
+{
+  "name": "@zubra/native",
+  "version": "6.0.6",
+  "private": true,
+  "description": "Zubra components as native Android and iOS views: the compiler's output runs on @zubra/runtime against a native DOM, drawn with React Native",
+  "license": "ISC",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zubra-js/zubra.git",
+    "directory": "native"
+  },
+  "exports": {
+    ".": "./src/index.js",
+    "./dom": "./src/dom/index.js",
+    "./install": "./src/install.js",
+    "./style": "./src/style/index.js",
+    "./metro": "./metro/index.cjs",
+    "./metro/transformer": "./metro/transformer.cjs",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "src",
+    "metro",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --import ./test/support/register.js --test \"test/*.test.js\""
+  },
+  "peerDependencies": {
+    "@zubra/compiler": "6.0.6",
+    "@zubra/runtime": "6.0.6",
+    "react": ">=19",
+    "react-native": ">=0.79"
+  },
+  "devDependencies": {
+    "@zubra/runtime": "file:../runtime",
+    "@zubra/compiler": "file:../compiler",
+    "react": "19.3.1",
+    "react-test-renderer": "19.3.1"
+  }
+}
