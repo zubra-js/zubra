@@ -121,6 +121,19 @@ class History {
   get canGoBack() { return this._at > 0; }
 }
 
+/** Web Storage, in memory: @zubra/native/storage keeps localStorage between launches. */
+class Storage {
+  #items = new Map();
+  get length() { return this.#items.size; }
+  key(index) { return [...this.#items.keys()][index] ?? null; }
+  getItem(key) { return this.#items.has(String(key)) ? this.#items.get(String(key)) : null; }
+  setItem(key, value) { this.#items.set(String(key), String(value)); this._onChange?.(); }
+  removeItem(key) { if (this.#items.delete(String(key))) this._onChange?.(); }
+  clear() { if (this.#items.size) { this.#items.clear(); this._onChange?.(); } }
+  /** @internal */ _restore(key, value) { this.#items.set(key, value); }
+  /** @internal */ _entries() { return Object.fromEntries(this.#items); }
+}
+
 function structuredCloneShim(value, seen = new Map()) {
   if (value === null || typeof value !== 'object') return value;
   if (seen.has(value)) return seen.get(value);
@@ -258,6 +271,11 @@ export function install({ url = 'http://localhost/', target = globalThis } = {})
   if (typeof window.requestIdleCallback !== 'function') {
     define('requestIdleCallback', (fn) => setTimeout(() => fn({ didTimeout: false, timeRemaining: () => 16 }), 1));
     define('cancelIdleCallback', (id) => clearTimeout(id));
+  }
+  if (!window.localStorage) {
+    define('localStorage', new Storage());
+    define('sessionStorage', new Storage());
+    define('Storage', Storage);
   }
   define('location', new Location(window, url));
   define('history', new History(window));

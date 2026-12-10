@@ -9,6 +9,7 @@
 // With no server, `routes` renders the app's own pages: components with props given by a
 // `load` that runs on the phone.
 
+import { restoreStorage, defaultStorage } from './storage.js';
 import { formEntries, resolveURL } from './dom/nodes.js';
 import { parseInto } from './dom/parse.js';
 import { StyleEngine } from './style/cascade.js';
@@ -277,6 +278,11 @@ export function createApp(options = {}) {
       resolveRelativeFetches();
       const start = new URL(options.start ?? '/', base()).href;
       globalThis.location._set(start);
+      // `storage`: localStorage as it was at the last launch, before any component reads it.
+      if (options.storage) {
+        const storage = options.storage === true ? defaultStorage() : options.storage;
+        return restoreStorage(storage).catch(() => {}).then(() => navigate(start, { history: 'replace' }));
+      }
       return navigate(start, { history: 'replace' });
     },
     /** The screen changed size (or scheme): media queries and viewport units follow. */

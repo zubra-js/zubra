@@ -193,7 +193,7 @@ export function viewStyle(computed, engine, { flexItem = false, gridItem = false
   if (clip && /inset\(\s*50%|rect\(\s*0(px)?[\s,]+0/.test(clip)) style.opacity = 0;
   const position = v.get('position');
   if (position === 'absolute' || position === 'fixed') style.position = 'absolute';
-  else if (position === 'sticky' || position === 'relative') style.position = 'relative';
+  else if (position === 'relative') style.position = 'relative';
   else { delete style.top; delete style.right; delete style.bottom; delete style.left; }
   const z = v.get('z-index');
   if (z && z !== 'auto') style.zIndex = Number(z);

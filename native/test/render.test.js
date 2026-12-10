@@ -161,7 +161,7 @@ test('a fixed element is drawn over the page against the screen, not in the scro
   await settle();
   let renderer;
   await act(async () => { renderer = TestRenderer.create(React.createElement(DocumentView, { document, engine: new StyleEngine(document) })); await settle(); });
-  const scroll = renderer.root.findByType('ScrollView');
+  const scroll = renderer.root.findByType('Animated.ScrollView');
   const inPage = scroll.findAll((n) => n.type === 'Text').map(textOf);
   assert.ok(inPage.includes('Page') && !inPage.some((t) => t.startsWith('Tapped')), `not in the page: ${JSON.stringify(inPage)}`);
   const tab = () => renderer.root.findAll((n) => n.type === 'Pressable' && textOf(n).startsWith('Tapped'))[0];
@@ -198,5 +198,27 @@ test('a grid with template areas puts each item in its area', async () => {
   assert.equal(textOf(side), 'Side');
   assert.equal(textOf(main), 'Main');
   assert.equal(main.props.style.flexGrow, 2, 'sized by its column track');
+  renderer.unmount();
+});
+
+test('a sticky header follows the scroll offset, within its containing block', async () => {
+  document.head.replaceChildren();
+  document.body.innerHTML = '<style>.section { height: 600px; } .head { position: sticky; top: 8px; height: 40px; background: white; }</style><p>intro</p><div class="section"><h2 class="head">Today</h2></div>';
+  const { layout } = await import('react-native');
+  // The header is 100 down the page, and its section ends 700 down.
+  layout.of = (props) => (props.collapsable === false && props.style?.zIndex === 10 ? { y: 100, height: 40 } : flat(props.style).height === 600 ? { y: 100, height: 600 } : { y: 0, height: 0 });
+  let renderer;
+  await act(async () => { renderer = TestRenderer.create(React.createElement(DocumentView, { document, engine: new StyleEngine(document) })); });
+  await act(async () => { renderer.root.findAll((n) => n.props.collapsable === false && n.props.style?.zIndex === 10)[0].props.onLayout(); });
+  const moving = renderer.root.findAll((n) => n.type === 'Animated.View')[0];
+  const { interpolation } = moving.props.style.transform[0].translateY;
+  assert.deepEqual(interpolation.inputRange, [92, 652], 'it starts sticking 8 short of its place, and stops at the section’s end');
+  assert.deepEqual(interpolation.outputRange, [0, 560]);
+  assert.equal(interpolation.extrapolate, 'clamp');
+  const view = moving.findAll((n) => n.type === 'View' && flat(n.props.style).height === 40)[0];
+  assert.equal(view.props.style.top, undefined, 'its own offset is the scroll’s, not a relative shift');
+  const scroller = renderer.root.findAll((n) => n.type === 'Animated.ScrollView')[0];
+  assert.equal(scroller.props.onScroll.config.useNativeDriver, true);
+  layout.of = () => ({ y: 0, height: 0 });
   renderer.unmount();
 });

@@ -4,7 +4,11 @@ import React from 'react';
 
 const host = (name) => {
   const Component = React.forwardRef(function Host(props, ref) {
-    React.useImperativeHandle(ref, () => ({ focus() { Component.focused = props; }, blur() {}, isFocused: () => false }), [props]);
+    React.useImperativeHandle(ref, () => ({
+      focus() { Component.focused = props; }, blur() {}, isFocused: () => false,
+      // Tests lay views out with View.layoutOf(props) → { y, height }.
+      measureLayout(relative, done) { const box = layoutOf(props); done(0, box.y, 390, box.height); },
+    }), [props]);
     const { children, ...rest } = props;
     const style = typeof rest.style === 'function' ? rest.style({ pressed: false }) : rest.style;
     return React.createElement(name, { ...rest, style }, children);
@@ -13,6 +17,8 @@ const host = (name) => {
   return Component;
 };
 
+export const layout = { of: () => ({ y: 0, height: 0 }) };
+const layoutOf = (props) => layout.of(props);
 export const View = host('View');
 export const Text = host('Text');
 export const TextInput = host('TextInput');
@@ -36,4 +42,16 @@ export default { View, Text, TextInput, Pressable, Image, ScrollView, Modal, Sty
 export const AccessibilityInfo = {
   isReduceMotionEnabled: () => Promise.resolve(globalThis.__reduceMotion ?? false),
   addEventListener: () => ({ remove() {} }),
+};
+
+class AnimatedValue {
+  constructor(value) { this.value = value; }
+  setValue(value) { this.value = value; }
+  interpolate(config) { return { interpolation: config, of: this }; }
+}
+export const Animated = {
+  Value: AnimatedValue,
+  View: host('Animated.View'),
+  ScrollView: host('Animated.ScrollView'),
+  event: (mapping, config) => Object.assign(() => {}, { mapping, config }),
 };

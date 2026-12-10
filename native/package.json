@@ -17,7 +17,8 @@
     "./style": "./src/style/index.js",
     "./metro": "./metro/index.cjs",
     "./metro/transformer": "./metro/transformer.cjs",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./storage": "./src/storage.js"
   },
   "files": [
     "src",
@@ -37,7 +38,8 @@
     "react-native-svg": ">=15",
     "@react-native-community/datetimepicker": ">=8",
     "expo-document-picker": ">=13",
-    "expo-image-picker": ">=16"
+    "expo-image-picker": ">=16",
+    "@react-native-async-storage/async-storage": ">=2"
   },
   "devDependencies": {
     "@zubra/runtime": "file:../runtime",
@@ -59,6 +61,9 @@
       "optional": true
     },
     "expo-image-picker": {
+      "optional": true
+    },
+    "@react-native-async-storage/async-storage": {
       "optional": true
     }
   }

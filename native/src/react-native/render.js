@@ -9,12 +9,13 @@
 // .value and fires `input`, so components' own listeners and forms work unchanged.
 
 import React from 'react';
-import { View, Text, TextInput, Pressable, Image, ScrollView, Modal, StyleSheet } from 'react-native';
+import { View, Text, TextInput, Pressable, Image, ScrollView, Modal, StyleSheet, Animated } from 'react-native';
 import { watch, watchAttributes, touch, setFocus } from '../dom/nodes.js';
 import { InputEvent, Event, KeyboardEvent } from '../dom/events.js';
 import { viewStyle, textStyle, textLayout, gridColumns, displayOf } from '../style/native.js';
 import { renderSvg, svgImage } from './svg.js';
 import { styleOf, animatedStyle } from '../style/motion.js';
+import { length } from '../style/values.js';
 import { PickerInput, isPickerType } from './pickers.js';
 
 const h = React.createElement;
@@ -477,10 +478,12 @@ function PseudoView({ pseudo, flexItem }) {
 }
 
 /** One element, as the view its tag and computed style call for. */
-export const NodeView = React.memo(function NodeView({ node, parentComputed, inFixedLayer = false }) {
+export const NodeView = React.memo(function NodeView({ node, parentComputed, inFixedLayer = false, inSticky = false }) {
   const context = React.useContext(RenderContext);
   const { engine } = context;
   useNode(node);
+  const viewRef = React.useRef(null);
+  node._viewRef = viewRef; // a sticky child measures its containing block through it
   node._renders = (node._renders ?? 0) + 1; // how often it drew: the tests' measure of fine-grained updates
   // Its running animations and transitions over its style: a frame redraws this element only.
   const computed = animatedStyle(computedOf(engine, node, parentComputed), node);
@@ -493,6 +496,9 @@ export const NodeView = React.memo(function NodeView({ node, parentComputed, inF
     return () => context.fixed.release(node);
   }, [entry, node, parentComputed]);
   if (displayOf(computed) === 'none' || entry) return null;
+  if (computed.values.get('position') === 'sticky' && !inSticky && context.scroll) {
+    return h(StickyView, { node, parentComputed, top: length(computed.values.get('top'), { fontSize: computed.fontSize, rootFontSize: engine.rootFontSize }) });
+  }
   const parentDisplay = parentComputed ? displayOf(parentComputed) : 'block';
   const flexItem = /^(inline-)?(flex|grid)$/.test(parentDisplay);
   const gridItem = /^(inline-)?grid$/.test(parentDisplay);
@@ -541,6 +547,7 @@ export const NodeView = React.memo(function NodeView({ node, parentComputed, inF
   if (clickable) {
     const disabled = (tag === 'button' && node.matches(':disabled')) || node.getAttribute('aria-disabled') === 'true';
     return h(Pressable, {
+      ref: viewRef,
       style: ({ pressed }) => [style, pressed && !disabled ? styles.pressed : null],
       onLayout,
       onPress: () => node.click(),
@@ -551,10 +558,51 @@ export const NodeView = React.memo(function NodeView({ node, parentComputed, inF
     }, ...children);
   }
   if (scrolls) {
-    return h(ScrollView, { onLayout, horizontal: scrolls === 'x', style: pick(style, ['margin', 'width', 'height', 'max', 'min', 'flex', 'align', 'border', 'background', 'position', 'top', 'left', 'right', 'bottom']), contentContainerStyle: { flexDirection: style.flexDirection, ...pick(style, ['padding', 'gap', 'rowGap', 'columnGap', 'alignItems', 'justifyContent', 'flexWrap']) }, ...a11y }, ...children);
+    return h(ScrollView, { ref: viewRef, onLayout, horizontal: scrolls === 'x', style: pick(style, ['margin', 'width', 'height', 'max', 'min', 'flex', 'align', 'border', 'background', 'position', 'top', 'left', 'right', 'bottom']), contentContainerStyle: { flexDirection: style.flexDirection, ...pick(style, ['padding', 'gap', 'rowGap', 'columnGap', 'alignItems', 'justifyContent', 'flexWrap']) }, ...a11y }, ...children);
   }
-  return h(View, { style, onLayout, ...a11y }, ...children);
+  return h(View, { ref: viewRef, style, onLayout, ...a11y }, ...children);
 });
+
+/** The element whose box a sticky element stays inside: its parent, across a shadow root. */
+function containingBlock(node) {
+  let parent = node.assignedSlot ?? node.parentNode;
+  while (parent && parent.nodeType !== 1) parent = parent.host ?? parent.parentNode;
+  // A slot draws nothing of its own: the box is its host's (or the slot's parent's).
+  while (parent && parent.localName === 'slot') parent = parent.parentNode?.host ?? parent.parentNode;
+  return parent;
+}
+
+/**
+ * `position: sticky` (with `top`): the element scrolls with the page until it reaches `top`
+ * from the top of the screen, then stays there until its containing block's end pushes it up.
+ * The page's scroll offset moves it on the native driver, so it keeps up with the finger.
+ */
+function StickyView({ node, parentComputed, top }) {
+  const { scroll } = React.useContext(RenderContext);
+  const placeholder = React.useRef(null);
+  const [box, setBox] = React.useState(null);
+  const measure = React.useCallback(() => {
+    const content = scroll.content.current;
+    const view = placeholder.current;
+    if (!content || !view?.measureLayout) return;
+    view.measureLayout(content, (x, y, width, height) => {
+      const done = (end) => setBox((was) => (was && was.y === y && was.height === height && was.end === end ? was : { y, height, end }));
+      const parent = containingBlock(node)?._viewRef?.current;
+      if (parent?.measureLayout) parent.measureLayout(content, (px, py, pw, ph) => done(py + ph), () => done(Infinity));
+      else done(Infinity);
+    }, () => {});
+  }, [scroll, node]);
+  // Content above it changing size moves it without a layout of its own: measured again then.
+  React.useEffect(() => scroll.onContentSize(measure), [scroll, measure]);
+  let translateY = 0;
+  if (box && typeof top === 'number') {
+    const start = box.y - top;
+    const travel = Number.isFinite(box.end) ? box.end - box.y - box.height : 1e6;
+    if (travel > 0) translateY = scroll.y.interpolate({ inputRange: [start, start + travel], outputRange: [0, travel], extrapolate: 'clamp' });
+  }
+  return h(View, { ref: placeholder, onLayout: measure, collapsable: false, style: { zIndex: 10 } },
+    h(Animated.View, { style: { transform: [{ translateY }] } }, h(NodeView, { node, parentComputed, inSticky: true })));
+}
 
 function scrollDirection(computed) {
   const x = computed.values.get('overflow-x');
@@ -799,7 +847,18 @@ export function DocumentView({ document, engine, node = document.body, scroll = 
     return () => { document._onFocus = null; engine.onSheetsChanged = null; };
   }, [document, engine]);
   watchSheets(document, engine);
-  const value = React.useMemo(() => ({ engine, document, inputs, fixed }), [engine, document, inputs, fixed]);
+  // The page's scroll offset, for sticky elements, and the scrolled content they're measured against.
+  const scrollState = React.useMemo(() => {
+    const sizeListeners = new Set();
+    return {
+      y: new Animated.Value(0),
+      content: { current: null },
+      onContentSize(listener) { sizeListeners.add(listener); return () => sizeListeners.delete(listener); },
+      contentSized() { for (const listener of sizeListeners) listener(); },
+    };
+  }, []);
+  const onScroll = React.useMemo(() => Animated.event([{ nativeEvent: { contentOffset: { y: scrollState.y } } }], { useNativeDriver: true }), [scrollState]);
+  const value = React.useMemo(() => ({ engine, document, inputs, fixed, scroll: scroll ? scrollState : null }), [engine, document, inputs, fixed, scroll, scrollState]);
   const rootComputed = computedOf(engine, document.documentElement, null);
   const bodyComputed = node === document.body ? computedOf(engine, document.body, rootComputed) : null;
   const tree = node === document.body
@@ -809,7 +868,10 @@ export function DocumentView({ document, engine, node = document.body, scroll = 
   return h(RenderContext.Provider, { value },
     h(View, { style: [{ flex: 1, backgroundColor: background }, style] },
       scroll
-        ? h(ScrollView, { style: { flex: 1 }, keyboardShouldPersistTaps: 'handled', contentInsetAdjustmentBehavior: 'automatic' }, tree)
+        ? h(Animated.ScrollView, {
+          style: { flex: 1 }, keyboardShouldPersistTaps: 'handled', contentInsetAdjustmentBehavior: 'automatic',
+          onScroll, scrollEventThrottle: 16, onContentSizeChange: () => scrollState.contentSized(),
+        }, h(View, { ref: scrollState.content, collapsable: false }, tree))
         : tree,
       h(FixedLayer)));
 }
