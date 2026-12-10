@@ -163,6 +163,12 @@ function toViewStyle(computed, engine, { flexItem, gridItem, holdsBlocks }) {
       if (p !== undefined && p !== 'auto') style[side] = p;
     }
   }
+  // Android draws a dashed border only where it's one border all the way round.
+  if (style.borderStyle && ['Top', 'Right', 'Bottom', 'Left'].every((S) => style[`border${S}Width`] === style.borderTopWidth && style[`border${S}Color`] === style.borderTopColor)) {
+    style.borderWidth = style.borderTopWidth;
+    style.borderColor = style.borderTopColor;
+    for (const S of ['Top', 'Right', 'Bottom', 'Left']) { delete style[`border${S}Width`]; delete style[`border${S}Color`]; }
+  }
   // Auto side margins on a block: with a width or max-width it is centred at that width (and no
   // wider than its container); without one they are 0. React Native would shrink it to fit.
   if (!flexItem && (style.marginLeft === 'auto' || style.marginRight === 'auto')) {
@@ -398,6 +404,9 @@ function trackSize(token, context) {
     if (/fr$/.test(minmax[2].trim())) return { fr: parseFloat(minmax[2]) || 1 };
     const max = length(minmax[2].trim(), context);
     if (typeof max === 'number') return { px: max };
+    // `minmax(5rem, max-content)`: as wide as its content, and that at least.
+    const min = length(minmax[1].trim(), context);
+    if (/^(max-content|min-content|auto|fit-content)/.test(minmax[2].trim())) return { auto: true, max: minmax[2].trim() === 'max-content', min: typeof min === 'number' ? min : undefined };
     return { fr: 1 };
   }
   const n = length(token, context);

@@ -10,7 +10,7 @@
 
 import React from 'react';
 import { Keyboard, View, Text, TextInput, Pressable, Image, ScrollView, Modal, StyleSheet, Animated } from 'react-native';
-import { watch, watchAttributes, touch, setFocus } from '../dom/nodes.js';
+import { watch, watchAttributes, watchChildren, touch, setFocus } from '../dom/nodes.js';
 import { InputEvent, Event, KeyboardEvent } from '../dom/events.js';
 import { viewStyle, textStyle, textLayout, gridColumns, displayOf } from '../style/native.js';
 import { renderSvg, svgImage } from './svg.js';
@@ -50,14 +50,28 @@ function restyle(node) {
 }
 
 export function trackStyles(engine, document) {
-  return watchAttributes(document, (element) => {
-    const mark = restyle;
-    mark(element);
-    for (let next = element.nextSibling; next; next = next.nextSibling) mark(next);
+  /** Style an element again, and lay it out again in its parent (it may show now, or not). */
+  const again = (element) => {
+    restyle(element);
     const parent = element.parentNode;
-    if (parent && parent.nodeType === 1) touch(parent);
+    if (parent?.nodeType === 1) touch(parent);
     else if (parent?.host) touch(parent.host);
+  };
+  /** The elements around a change that a rule with `:has()` asks about. */
+  const around = (from) => {
+    for (let up = from; up; up = up.parentNode ?? up.host) if (up.nodeType === 1 && engine.asksInside(up)) again(up);
+  };
+  const attributes = watchAttributes(document, (element) => {
+    again(element);
+    for (let next = element.nextSibling; next; next = next.nextSibling) restyle(next);
+    around(element.parentNode);
   });
+  const children = watchChildren(document, (parent) => {
+    if (parent.nodeType === 1 && engine.asksPlace(parent)) again(parent); // (:empty)
+    else for (const child of parent.childNodes) if (child.nodeType === 1 && child._computed && engine.asksPlace(child)) restyle(child);
+    around(parent);
+  });
+  return () => { attributes(); children(); };
 }
 
 function useNode(node) {
@@ -501,7 +515,7 @@ function GridRows({ rendered, spans, columns, computed, engine }) {
     const fixed = tracks.reduce((sum, t) => sum + (t.px ?? 0), 0);
     const column = used;
     const auto = !fr && !fixed;
-    const cell = fr ? { flexGrow: fr, flexShrink: 1, flexBasis: 0, minWidth: 0 } : fixed ? { width: fixed } : { flexShrink: tracks[0]?.max ? 0 : 1, ...(widths[column] ? { minWidth: widths[column] } : {}) };
+    const cell = fr ? { flexGrow: fr, flexShrink: 1, flexBasis: 0, minWidth: 0 } : fixed ? { width: fixed } : { flexShrink: tracks[0]?.max ? 0 : 1, minWidth: Math.max(widths[column] ?? 0, tracks[0]?.min ?? 0) || undefined };
     const measured = auto && span === 1 && several ? {
       onLayout: (event) => {
         const width = Math.ceil(event.nativeEvent.layout.width);
@@ -640,7 +654,7 @@ export const NodeView = React.memo(function NodeView({ node, parentComputed, inF
     }, ...children);
   }
   if (scrolls) {
-    return h(ScrollView, { ref: viewRef, onLayout, horizontal: scrolls === 'x', style: pick(style, ['margin', 'width', 'height', 'max', 'min', 'flex', 'align', 'border', 'background', 'position', 'top', 'left', 'right', 'bottom']), contentContainerStyle: { flexDirection: style.flexDirection, ...pick(style, ['padding', 'gap', 'rowGap', 'columnGap', 'alignItems', 'justifyContent', 'flexWrap']) }, ...a11y }, ...children);
+    return h(ScrollView, { ref: viewRef, onLayout, horizontal: scrolls === 'x', style: pick(style, ['margin', 'width', 'height', 'max', 'min', 'flexGrow', 'flexShrink', 'flexBasis', 'alignSelf', 'border', 'background', 'position', 'top', 'left', 'right', 'bottom', 'zIndex', 'boxShadow', 'opacity']), contentContainerStyle: { flexDirection: style.flexDirection, ...pick(style, ['padding', 'gap', 'rowGap', 'columnGap', 'alignItems', 'alignContent', 'justifyContent', 'flexWrap']) }, ...a11y }, ...children);
   }
   return h(View, { ref: viewRef, style, onLayout, ...a11y }, ...children);
 });

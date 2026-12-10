@@ -36,6 +36,28 @@ export function watchAttributes(doc, listener) {
   return () => doc._attributeWatchers.delete(listener);
 }
 
+/** Call `listener(parent)` when the children of an element in `doc` change (the style engine). */
+export function watchChildren(doc, listener) {
+  (doc._childWatchers ??= new Set()).add(listener);
+  return () => doc._childWatchers.delete(listener);
+}
+
+function childrenChanged(parent) {
+  changed(parent);
+  const watchers = parent.ownerDocument?._childWatchers;
+  if (watchers?.size && parent.isConnected) for (const listener of watchers) listener(parent);
+}
+
+/** A state no attribute holds changed (checked, valid, shown …): drawn again, and styled again. */
+function stateChanged(node) {
+  changed(node);
+  const watchers = node.ownerDocument?._attributeWatchers;
+  if (watchers) for (const listener of watchers) listener(node, ':state');
+}
+
+/** What selectors ask of a field's value. */
+const standing = (field) => `${field.value === ''}${field.validity?.valid}`;
+
 /** Tell the renderer `node` needs drawing again (the style engine's invalidation uses it). */
 export function touch(node) {
   changed(node);
@@ -359,7 +381,7 @@ function placeAll(parent, nodes, ref) {
   }
   siblings.splice(at, 0, ...nodes);
   for (let i = at; i < siblings.length; i++) siblings[i]._index = i;
-  changed(parent);
+  childrenChanged(parent);
   queueRecord('childList', parent, {
     addedNodes: nodes,
     previousSibling: siblings[at - 1] ?? null,
@@ -386,7 +408,7 @@ function removeFrom(node, moving) {
   node.parentNode = null;
   const doc = node.ownerDocument;
   if (doc?._activeElement && node.contains(doc._activeElement)) doc._activeElement = null;
-  changed(parent);
+  childrenChanged(parent);
   queueRecord('childList', parent, { removedNodes: [node], previousSibling: previous, nextSibling: next });
   if (wasConnected) disconnected(node, moving);
 }
@@ -1229,13 +1251,13 @@ export class HTMLElement extends Element {
     if (this._popoverOpen) return;
     this._popoverOpen = true;
     this._states ??= new Set();
-    changed(this);
+    stateChanged(this);
     this.dispatchEvent(new Event('toggle'));
   }
   hidePopover() {
     if (!this._popoverOpen) return;
     this._popoverOpen = false;
-    changed(this);
+    stateChanged(this);
     this.dispatchEvent(new Event('toggle'));
   }
   togglePopover(force) {
@@ -1571,7 +1593,7 @@ const controlMixin = {
     if (wrapping && !out.includes(wrapping)) out.push(wrapping);
     return out;
   },
-  setCustomValidity(message) { this._customMessage = String(message ?? ''); changed(this); },
+  setCustomValidity(message) { this._customMessage = String(message ?? ''); stateChanged(this); },
   checkValidity() {
     if (!this.willValidate || this.validity.valid) return true;
     this.dispatchEvent(new Event('invalid', { cancelable: true }));
@@ -1604,9 +1626,10 @@ export class HTMLInputElement extends HTMLElement {
     if (this.type === 'file') { if (next === '' || next == null) this._setFiles([]); return; }
     const text = next == null ? '' : String(next);
     if (this._dirtyValue && this._value === text) return;
+    const before = standing(this);
     this._value = text;
     this._dirtyValue = true;
-    changed(this);
+    if (standing(this) === before) changed(this); else stateChanged(this);
   }
   get defaultValue() { return this.getAttribute('value') ?? ''; }
   set defaultValue(value) { this.setAttribute('value', value); }
@@ -1621,12 +1644,12 @@ export class HTMLInputElement extends HTMLElement {
     this._checked = next;
     this._dirtyChecked = true;
     if (next && this.type === 'radio') uncheckGroup(this);
-    changed(this);
+    stateChanged(this);
   }
   get defaultChecked() { return this.hasAttribute('checked'); }
   set defaultChecked(value) { this.toggleAttribute('checked', !!value); }
   get indeterminate() { return !!this._indeterminate; }
-  set indeterminate(value) { this._indeterminate = !!value; changed(this); }
+  set indeterminate(value) { this._indeterminate = !!value; stateChanged(this); }
   get placeholder() { return this.getAttribute('placeholder') ?? ''; }
   set placeholder(value) { this.setAttribute('placeholder', value); }
   get readOnly() { return this.hasAttribute('readonly'); }
@@ -1679,7 +1702,7 @@ export class HTMLInputElement extends HTMLElement {
   _reset() {
     this._dirtyValue = false;
     this._dirtyChecked = false;
-    changed(this);
+    stateChanged(this);
   }
 }
 mixin(HTMLInputElement, controlMixin);
@@ -1692,7 +1715,7 @@ function uncheckGroup(radio) {
     if (other !== radio && other.type === 'radio' && other.getAttribute('name') === name && other.form === radio.form && other.checked) {
       other._checked = false;
       other._dirtyChecked = true;
-      changed(other);
+      stateChanged(other);
     }
   }
 }
@@ -1703,9 +1726,10 @@ export class HTMLTextAreaElement extends HTMLElement {
   set value(next) {
     const text = next == null ? '' : String(next);
     if (this._dirtyValue && this._value === text) return;
+    const before = standing(this);
     this._value = text;
     this._dirtyValue = true;
-    changed(this);
+    if (standing(this) === before) changed(this); else stateChanged(this);
   }
   get defaultValue() { return this.textContent; }
   set defaultValue(value) { this.textContent = value; }
@@ -1739,7 +1763,7 @@ export class HTMLSelectElement extends HTMLElement {
   }
   set selectedIndex(index) {
     this.options.forEach((option, i) => { option._selected = i === index; option._dirtySelected = true; });
-    changed(this);
+    stateChanged(this);
   }
   get value() {
     const selected = this.options.find((o) => o.selected);
@@ -1754,7 +1778,7 @@ export class HTMLSelectElement extends HTMLElement {
       option._selected = pick;
       option._dirtySelected = true;
     }
-    changed(this);
+    stateChanged(this);
   }
   add(option, before) { insert(this, option, typeof before === 'number' ? this.options[before] ?? null : before ?? null); }
   item(index) { return this.options[index] ?? null; }

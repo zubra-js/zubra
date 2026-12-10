@@ -271,6 +271,8 @@ test('a grid column as wide as its content is as wide in every row', async () =>
   await page.do(() => cells()[1].props.onLayout({ nativeEvent: { layout: { width: 63.2 } } }));
   await page.do(() => cells()[0].props.onLayout({ nativeEvent: { layout: { width: 30 } } }));
   assert.deepEqual(cells().map((n) => flat(n.props.style).minWidth), [64, 64]);
+  await page.do(() => { document.querySelector('dl').style.gridTemplateColumns = 'minmax(80px, max-content) 1fr'; });
+  assert.deepEqual(cells().map((n) => flat(n.props.style).minWidth), [80, 80]);
   page.renderer.unmount();
 });
 
@@ -388,5 +390,80 @@ test('a mask’s shapes are painted the box’s color, the ones that name no fil
   const page = await draw(`p::before { content: ""; width: 9px; height: 9px; display: block; background: currentColor; mask: url("${svg}"); } p { color: blue; }`, '<p>a</p>');
   assert.equal(page.all('Path')[0].props.fill, 'rgb(0, 0, 255)');
   assert.equal(page.all('Circle')[0].props.fill, 'none');
+  page.renderer.unmount();
+});
+
+// ---- states and places
+
+test('a checkbox’s state restyles it, what follows it, and what has it inside', async () => {
+  const page = await draw(`.card { color: black; } .card:has(input:checked) { color: blue; } input:checked + i { color: green; }
+    .bar:not(:has([name="x,y"]:checked, .never)) u { color: red; }`,
+  '<div class="card"><p id="p">card</p><input type="checkbox"><i>next</i></div><div class="bar"><u>none</u><input name="x,y" type="radio" checked><input name="x,y" type="radio"></div>');
+  const color = (text) => flat(page.text(text).props.style).color;
+  assert.equal(color('next'), 'rgb(0, 0, 0)');
+  await page.do(() => { document.querySelector('.card input').checked = true; });
+  assert.equal(color('next'), 'rgb(0, 128, 0)');
+  assert.equal(color('card'), 'rgb(0, 0, 255)');
+  await page.do(() => document.querySelector('.card input').click());
+  assert.equal(color('card'), 'rgb(0, 0, 0)');
+  assert.equal(color('none'), 'rgb(0, 0, 0)');
+  await page.do(() => { document.querySelector('.bar input').checked = false; });
+  assert.equal(color('none'), 'rgb(255, 0, 0)');
+  page.renderer.unmount();
+});
+
+test('a radio losing its check to another is restyled', async () => {
+  const page = await draw('b { color: black; } input:checked + b { color: blue; }', '<input type="radio" name="r" checked><b>one</b><input type="radio" name="r"><b>two</b>');
+  const color = (text) => flat(page.text(text).props.style).color;
+  // (By a click on the other only: the first hears of it from the group.)
+  await page.do(() => document.querySelectorAll('input')[1].click());
+  assert.deepEqual([color('one'), color('two')], ['rgb(0, 0, 0)', 'rgb(0, 0, 255)']);
+  page.renderer.unmount();
+});
+
+test('what a field holds restyles it: empty or not, valid or not', async () => {
+  const page = await draw('i { color: black; } input:placeholder-shown + i { color: green; } input:invalid + i { color: red; }', '<input placeholder="p" type="email"><i>x</i><textarea placeholder="q"></textarea>');
+  const color = () => flat(page.text('x').props.style).color;
+  const input = document.querySelector('input');
+  assert.equal(color(), 'rgb(0, 128, 0)');
+  await page.do(() => { input.value = 'nope'; });
+  assert.equal(color(), 'rgb(255, 0, 0)');
+  await page.do(() => { input.value = 'a@b.co'; });
+  assert.equal(color(), 'rgb(0, 0, 0)');
+  await page.do(() => input.setCustomValidity('no'));
+  assert.equal(color(), 'rgb(255, 0, 0)');
+  page.renderer.unmount();
+});
+
+test('one coming or going restyles the ones whose place it changes, and what has it inside', async () => {
+  const page = await draw('li { color: black; } li + li { color: blue; } li:last-child { font-size: 30px; } p:empty { display: none; } p { color: red; }', '<ul><li>a</li><li>b</li></ul><p></p>');
+  const of = (text) => flat(page.text(text).props.style);
+  assert.equal(of('a').color, 'rgb(0, 0, 0)');
+  assert.equal(of('b').fontSize, 30);
+  await page.do(() => { const li = document.createElement('li'); li.textContent = 'first'; document.querySelector('ul').prepend(li); });
+  assert.equal(of('a').color, 'rgb(0, 0, 255)', 'no longer the first');
+  await page.do(() => { const li = document.createElement('li'); li.textContent = 'last'; li.className = 'new'; document.querySelector('ul').append(li); });
+  assert.notEqual(of('b').fontSize, 30, 'no longer the last');
+  await page.do(() => document.querySelector('.new').remove());
+  assert.equal(of('b').fontSize, 30);
+  await page.do(() => document.querySelector('p').append('said'));
+  assert.ok(page.text('said'));
+  page.renderer.unmount();
+});
+
+test('one coming or going restyles what it’s inside, when a rule asks (:has)', async () => {
+  const page = await draw('section { display: none; } div:has(.new) section { display: block; }', '<div><section>shown</section><ul></ul></div>');
+  assert.equal(page.text('shown'), undefined);
+  await page.do(() => { document.querySelector('ul').innerHTML = '<li class="new">n</li>'; });
+  assert.ok(page.text('shown'));
+  page.renderer.unmount();
+});
+
+test('what scrolls sideways lays its content out in its content', async () => {
+  const page = await draw('#s { display: flex; overflow-x: auto; align-items: start; align-self: center; gap: 4px; }', '<div id="s"><p>a</p></div>');
+  const view = page.all('ScrollView').find((n) => n.props.testID === 's');
+  const style = flat(view.props.style);
+  assert.deepEqual([style.alignItems, style.flexDirection, style.alignSelf], [undefined, undefined, undefined]);
+  assert.equal(flat(view.props.contentContainerStyle).alignItems, 'flex-start');
   page.renderer.unmount();
 });

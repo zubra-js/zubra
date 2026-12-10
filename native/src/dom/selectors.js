@@ -154,9 +154,23 @@ function pseudo(name, arg) {
   }
 }
 
+/** Split on the commas that aren't inside brackets or quotes. */
+function splitTop(text) {
+  const out = [''];
+  let depth = 0;
+  let quote = null;
+  for (const c of text) {
+    if (quote) { if (c === quote) quote = null; } else if (c === '"' || c === "'") quote = c;
+    else if (c === '(' || c === '[') depth++;
+    else if (c === ')' || c === ']') depth--;
+    if (c === ',' && depth === 0 && !quote) out.push(''); else out[out.length - 1] += c;
+  }
+  return out;
+}
+
 // `:has(> .x)`: the argument is relative to the element.
 function relative(text) {
-  return text.split(',').map((part) => {
+  return splitTop(text).map((part) => {
     const trimmed = part.trim();
     const combinator = /^[>+~]/.test(trimmed) ? trimmed[0] : ' ';
     const rest = combinator === ' ' ? trimmed : trimmed.slice(1);
@@ -177,8 +191,30 @@ function nth(text) {
 }
 
 const add = (into, from) => { into[0] += from[0]; into[1] += from[1]; into[2] += from[2]; };
-const maxSpecificity = (list) => list.map((s) => s.specificity).reduce((best, s) => (compareSpecificity(s, best) > 0 ? s : best), [0, 0, 0]);
+const maxSpecificity = (list) => list.map((s) => (s.selector ?? s).specificity).reduce((best, s) => (compareSpecificity(s, best) > 0 ? s : best), [0, 0, 0]);
 export const compareSpecificity = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+
+const asksInside = (test) => test.kind === 'has' || (test.list ?? []).some((c) => c.compounds?.some((compound) => compound.tests.some(asksInside)));
+const BY_PLACE = /^(first|last|only|nth)-|^empty$/;
+const asksPlace = (test) => BY_PLACE.test(test.kind) || (test.list ?? []).some((c) => (c.compounds ?? []).some((compound) => compound.tests.some(asksPlace)) || (c.combinators ?? []).some((x) => x === '+' || x === '~'));
+
+/**
+ * The elements a selector asks something of that changes without them changing: what's inside
+ * them (`:has()`), and where they are among their siblings (`:first-child`, `a + b`, `:empty`).
+ * Each as a selector of the rest that's asked of it: an element that doesn't match that needn't
+ * be styled again.
+ */
+export function dependents(complex) {
+  const inside = [];
+  const place = [];
+  const alone = (compound, tests) => ({ compounds: [{ tests, pseudoElement: null }], combinators: [], specificity: [0, 0, 0] });
+  complex.compounds.forEach((compound, i) => {
+    const rest = compound.tests.filter((test) => !asksInside(test) && !asksPlace(test) && test.kind !== 'scope');
+    if (compound.tests.some(asksInside)) inside.push(alone(compound, rest));
+    if (compound.tests.some(asksPlace) || complex.combinators[i - 1] === '+' || complex.combinators[i - 1] === '~') place.push(alone(compound, rest));
+  });
+  return { inside, place };
+}
 
 // ---- matching --------------------------------------------------------------------------------
 

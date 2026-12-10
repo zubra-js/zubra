@@ -210,3 +210,16 @@ test('a flex container that wraps stretches its lines, unless it says otherwise'
   assert.equal(styled('p { display: flex; flex-wrap: wrap; align-content: center; }', '<p>a</p>', 'p').view.alignContent, 'center');
   assert.equal(styled('p { display: flex; }', '<p>a</p>', 'p').view.alignContent, undefined);
 });
+
+test('minmax() up to its content is as wide as it, and as its least at least', () => {
+  const columns = (template) => { const { computed, engine } = styled(`p { display: grid; grid-template-columns: ${template}; }`, '<p>a</p>', 'p'); return gridColumns(computed, engine); };
+  assert.deepEqual(columns('minmax(5rem, max-content) minmax(0, 1fr)'), [{ auto: true, max: true, min: 80 }, { fr: 1 }]);
+  assert.deepEqual(columns('minmax(min-content, auto) 1fr'), [{ auto: true, max: false, min: undefined }, { fr: 1 }]);
+});
+
+test('a dashed border the same all round is one border, which Android can dash', () => {
+  const one = styled('p { border: 1px dashed red; }', '<p>a</p>', 'p').view;
+  assert.deepEqual([one.borderStyle, one.borderWidth, one.borderColor, one.borderTopWidth], ['dashed', 1, 'rgb(255, 0, 0)', undefined]);
+  const other = styled('p { border: 1px dashed red; border-top-width: 2px; }', '<p>a</p>', 'p').view;
+  assert.deepEqual([other.borderWidth, other.borderTopWidth], [undefined, 2]);
+});
