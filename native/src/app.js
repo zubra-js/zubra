@@ -301,7 +301,10 @@ export function createApp(options = {}) {
       // `storage`: localStorage as it was at the last launch, before any component reads it.
       if (options.storage) {
         const storage = options.storage === true ? defaultStorage() : options.storage;
-        return restoreStorage(storage).catch(() => {}).then(() => navigate(start, { history: 'replace' }));
+        set({ status: 'loading', error: null }); // the loading screen while it's read
+        // A storage that never answers doesn't keep the app from starting.
+        const restored = Promise.race([restoreStorage(storage).catch(() => {}), new Promise((done) => setTimeout(done, 2000))]);
+        return restored.then(() => navigate(start, { history: 'replace' }));
       }
       return navigate(start, { history: 'replace' });
     },

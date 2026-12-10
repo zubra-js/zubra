@@ -65,3 +65,23 @@ test('the sync store keeps documents on the phone, fields merged', async () => {
   assert.deepEqual((await again.all('notes')).map(([key]) => key), ['a', 'b']);
   assert.equal(await again.get('notes', 'missing'), undefined);
 });
+
+test('createApp restores localStorage before the first page, and starts even if the storage never answers', async () => {
+  const { createApp } = await import('../src/app.js');
+  const page = async () => new Response('<!doctype html><title>x</title><p>Hi</p>', { headers: { 'content-type': 'text/html' } });
+  const storage = fakeAsyncStorage(new Map([['zubra:localStorage', JSON.stringify({ seen: 'yes' })]]));
+  localStorage.clear();
+  let seenAtFetch = null;
+  const app = createApp({ server: 'https://kept.example', storage, fetch: async (...args) => { seenAtFetch = localStorage.getItem('seen'); return page(...args); } });
+  const starting = app.start();
+  assert.equal(app.state.status, 'loading', 'the loading screen while it is read');
+  await starting;
+  assert.equal(seenAtFetch, 'yes');
+  localStorage._onChange = null;
+  const stuck = { getItem: () => new Promise(() => {}), setItem: async () => {} };
+  const second = createApp({ server: 'https://kept.example', storage: stuck, fetch: page });
+  const started = Date.now();
+  await second.start();
+  assert.equal(second.state.status, 'ready');
+  assert.ok(Date.now() - started < 3000);
+});
