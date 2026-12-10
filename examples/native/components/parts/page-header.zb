@@ -1,0 +1,17 @@
+<!--
+  A page's heading, a line under it, and its actions (the `actions` slot).
+-->
+<style>
+  :scope { display: block; }
+  .head { display: flex; flex-direction: column; gap: 0.25rem; }
+  h1 { margin: 0; font-size: 1.5rem; letter-spacing: -0.01em; }
+  .sub { margin: 0; color: var(--muted-foreground, #71717a); }
+  .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem; }
+</style>
+<page-header heading="" subtitle="">
+  <header class="head">
+    <h1>{heading}</h1>
+    <p zb-if={subtitle} class="sub">{subtitle}</p>
+    <div class="actions"><zb-slot name="actions"></zb-slot></div>
+  </header>
+</page-header>

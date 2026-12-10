@@ -1,0 +1,55 @@
+<!--
+  One task: its details, and notes saved with a form.
+-->
+<script>
+  'use route'
+  import '../../parts/status-badge.zb'
+  import '../../parts/page-header.zb'
+  import { notFound } from '@zubra/router'
+  import { from } from '@zubra/runtime'
+  import { findTask, clientName } from '../../../store.js'
+
+  export async function load({ params, url }) {
+    const task = findTask(params.id)
+    if (!task) return notFound()
+    return { title: task.title, task: { ...task, clientName: clientName(task.client) }, saved: url.searchParams.has('saved') }
+  }
+
+  let notes = from(task.notes)
+  const changed = notes !== task.notes
+</script>
+<style>
+  .facts { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+  .who { color: var(--muted-foreground, #71717a); }
+  textarea { min-height: 6rem; }
+  .row { display: flex; gap: 0.5rem; }
+  .saved { margin: 0; color: color-mix(in oklab, var(--success, green) 60%, black); font-weight: 600; }
+  .back { font-weight: 600; text-decoration: none; }
+</style>
+<task-page task={{ id: "", title: "", clientName: "", priority: "normal", due: "", done: false, notes: "" }} saved={false}>
+  <div class="page">
+    <a class="back" href="/tasks">← Tasks</a>
+    <page-header heading={task.title} subtitle={task.clientName || "No client"}></page-header>
+    <div class="facts">
+      <status-badge status={task.done ? "done" : task.priority}></status-badge>
+      <span class="who">Due {task.due}</span>
+    </div>
+    <section class="panel" aria-labelledby="notes-heading">
+      <h2 id="notes-heading">Notes</h2>
+      <form method="post" action="/tasks/{task.id}">
+        <div class="field">
+          <label for="notes">What you know so far</label>
+          <textarea id="notes" name="notes" rows="5" oninput={(event) => (notes = event.target.value)}>{task.notes}</textarea>
+        </div>
+        <p zb-if={saved && !changed} class="saved" role="status">Saved.</p>
+        <div class="row">
+          <button class="button" disabled={!changed}>Save notes</button>
+        </div>
+      </form>
+      <form method="post" action="/tasks/{task.id}/toggle">
+        <input type="hidden" name="back" value="/tasks/{task.id}">
+        <button class="button quiet">{task.done ? "Mark as not done" : "Mark as done"}</button>
+      </form>
+    </section>
+  </div>
+</task-page>

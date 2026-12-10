@@ -1,0 +1,69 @@
+<!--
+  Today: the numbers that matter, what's due, and a quick way to add a task.
+-->
+<script>
+  'use route'
+  import '../parts/stat-card.zb'
+  import '../parts/status-badge.zb'
+  import '../parts/page-header.zb'
+  import '../parts/empty-state.zb'
+  import { onMount } from '@zubra/runtime'
+  import { tasks, clients, clientName, isToday, isLate } from '../../store.js'
+
+  export async function load() {
+    const open = tasks.filter((t) => !t.done)
+    return {
+      title: 'Today',
+      due: open.filter((t) => isToday(t.due) || isLate(t.due)).map((t) => ({ ...t, clientName: clientName(t.client), late: isLate(t.due) })),
+      openCount: open.length,
+      doneCount: tasks.length - open.length,
+      activeClients: clients.filter((c) => c.status === 'active').length,
+    }
+  }
+
+  let greeting = "Hello"
+  let showDone = false
+  onMount(() => {
+    const hour = new Date().getHours()
+    greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"
+  })
+  const late = due.filter((t) => t.late).length
+</script>
+<style>
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+  .wide { grid-column: 1 / -1; }
+  ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+  li a { display: flex; flex-direction: column; gap: 0.2rem; padding: 0.75rem; border: 1px solid var(--border, #e4e4e7); border-radius: 0.6rem; text-decoration: none; color: inherit; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+  .title { font-weight: 600; }
+  .who { font-size: 0.85rem; color: var(--muted-foreground, #71717a); }
+  .toggle { align-self: flex-start; background: none; border: 0; padding: 0; color: var(--primary, blue); font-weight: 600; }
+</style>
+<today-page due={[]} open-count={0} done-count={0} active-clients={0}>
+  <div class="page">
+    <page-header heading={greeting} subtitle="Here's where things stand.">
+      <a slot="actions" class="button" href="/tasks#add">Add a task</a>
+    </page-header>
+    <div class="stats">
+      <stat-card label="Open tasks" value="{openCount}" note={late ? late + " late" : "on track"} tone={late ? "bad" : "good"}></stat-card>
+      <stat-card label="Done" value="{doneCount}" note="this week"></stat-card>
+      <stat-card class="wide" label="Active clients" value="{activeClients}"></stat-card>
+    </div>
+    <section class="panel" aria-labelledby="due">
+      <h2 id="due">Due today</h2>
+      <empty-state zb-if={due.length === 0} heading="Nothing due" body="Enjoy the quiet."></empty-state>
+      <ul zb-else>
+        <zb-each items={due} as="task" key={task.id}>
+          <li>
+            <a href="/tasks/{task.id}">
+              <span class="row"><span class="title">{task.title}</span><status-badge status={task.late ? "late" : task.priority}></status-badge></span>
+              <span class="who">{task.clientName}</span>
+            </a>
+          </li>
+        </zb-each>
+      </ul>
+      <button class="toggle" type="button" onclick={() => (showDone = !showDone)}>{showDone ? "Hide" : "Show"} the week so far</button>
+      <p zb-if={showDone} class="who">{doneCount} done, {openCount} to go. The counter above was rendered by the server; this line by your phone.</p>
+    </section>
+  </div>
+</today-page>

@@ -27,3 +27,21 @@ export async function component(source) {
 }
 
 export const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+/** Compile every `.zb` under `dir` (imports between them kept as modules) and import them all. */
+export async function components(dir) {
+  const { readdirSync, statSync } = await import('node:fs');
+  const { relative } = await import('node:path');
+  const target = join(out, `app-${n++}`);
+  const files = [];
+  const walk = (d) => { for (const f of readdirSync(d)) { const p = join(d, f); if (statSync(p).isDirectory()) walk(p); else if (p.endsWith('.zb')) files.push(p); } };
+  walk(dir);
+  const runtime = JSON.stringify(join(here, '../../node_modules/@zubra/runtime/src/index.js'));
+  for (const file of files) {
+    const js = execFileSync(compiler, ['compile', file, '--emit', 'js'], { encoding: 'utf8' });
+    const dest = join(target, relative(dir, file).replace(/\.zb$/, '.js'));
+    mkdirSync(dirname(dest), { recursive: true });
+    writeFileSync(dest, js);
+  }
+  for (const file of files) await import(join(target, relative(dir, file).replace(/\.zb$/, '.js')));
+}
