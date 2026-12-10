@@ -1,8 +1,8 @@
 // A CSS selector engine for the native DOM: querySelector, matches and closest, and the style
 // engine's rule matching. It covers what components' stylesheets and scripts use: type, class, id
 // and attribute selectors, the four combinators, :not/:is/:where/:has, the structural and form
-// pseudo-classes, :scope, :host and :state(). Pseudo-elements and the interactive states a phone
-// has no pointer for (:hover) never match.
+// pseudo-classes, :scope, :host and :state(). Pseudo-elements and `:hover` and `:active` match
+// while a finger is on the element.
 
 const cache = new Map();
 
@@ -195,6 +195,7 @@ const maxSpecificity = (list) => list.map((s) => (s.selector ?? s).specificity).
 export const compareSpecificity = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
 
 const asksInside = (test) => test.kind === 'has' || (test.list ?? []).some((c) => c.compounds?.some((compound) => compound.tests.some(asksInside)));
+const asksPress = (test) => test.kind === 'active' || test.kind === 'hover' || (test.list ?? []).some((c) => (c.compounds ?? []).some((compound) => compound.tests.some(asksPress)));
 const BY_PLACE = /^(first|last|only|nth)-|^empty$/;
 const asksPlace = (test) => BY_PLACE.test(test.kind) || (test.list ?? []).some((c) => (c.compounds ?? []).some((compound) => compound.tests.some(asksPlace)) || (c.combinators ?? []).some((x) => x === '+' || x === '~'));
 
@@ -211,6 +212,13 @@ export function dependents(complex) {
     place.push({ compounds: [{ tests, pseudoElement: null }], combinators: [], specificity: [0, 0, 0] });
   });
   return place;
+}
+
+/** The elements a selector asks whether they're pressed (`:active`, `:hover`), as `dependents` gives its. */
+export function pressables(complex) {
+  return complex.compounds.filter((compound) => compound.tests.some(asksPress)).map((compound) => ({
+    compounds: [{ tests: compound.tests.filter((test) => !asksInside(test) && !asksPlace(test) && !asksPress(test) && test.kind !== 'scope'), pseudoElement: null }], combinators: [], specificity: [0, 0, 0],
+  }));
 }
 
 // ---- matching --------------------------------------------------------------------------------
@@ -347,7 +355,9 @@ function matchTest(element, test, context) {
     case 'popover-open': return !!element._popoverOpen;
     case 'modal': return !!element._modal && element.hasAttribute('open');
     case 'link': case 'any-link': return element.localName === 'a' && element.hasAttribute('href');
-    default: return false; // :hover, :active, :visited, :target, :never …
+    // While a finger is on it. (A browser on a phone does the same, and keeps :hover after.)
+    case 'active': case 'hover': return !!element._pressed;
+    default: return false; // :visited, :target, :never …
   }
 }
 

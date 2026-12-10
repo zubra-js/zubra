@@ -7,7 +7,7 @@ import { flushStyles } from './motion.js';
 import { parseStylesheet } from './css.js';
 import { expand, INHERITED } from './shorthands.js';
 import { substituteVars, parseColor, length } from './values.js';
-import { matchComplex, compareSpecificity, classesOf, dependents } from '../dom/selectors.js';
+import { matchComplex, compareSpecificity, classesOf, dependents, pressables } from '../dom/selectors.js';
 import { parseDeclarations } from '../dom/nodes.js';
 import { evaluateMedia } from '../dom/window.js';
 
@@ -111,7 +111,7 @@ function indexRules(sheets, media, before = null) {
   const layers = before ? before.layers.slice() : [];
   for (const { sheet } of sheets) for (const layer of sheet.layers) if (!layers.includes(layer)) layers.push(layer);
   const rank = new Map(layers.map((layer, i) => [layer, i]));
-  const index = { layers, sheets: (before?.sheets ?? 0) + sheets.length, element: new Map(), before: new Map(), after: new Map(), starting: false, place: before?.place.slice() ?? [] };
+  const index = { layers, sheets: (before?.sheets ?? 0) + sheets.length, element: new Map(), before: new Map(), after: new Map(), starting: false, place: before?.place.slice() ?? [], press: before?.press.slice() ?? [] };
   const queries = new Map();
   const holds = (query) => {
     let found = queries.get(query);
@@ -126,6 +126,7 @@ function indexRules(sheets, media, before = null) {
       const layer = rule.layer === null ? Infinity : rank.get(rule.layer) ?? layers.length;
       for (const complex of rule.selector) {
         index.place.push(...(complex.dependents ??= dependents(complex)));
+        index.press.push(...(complex.pressables ??= pressables(complex)));
         const subject = complex.compounds[complex.compounds.length - 1];
         const of = subject.pseudoElement ? index[subject.pseudoElement] : index.element;
         // (::placeholder, ::marker, ::selection: nothing a phone draws.)
@@ -179,6 +180,11 @@ export class StyleEngine {
   /** Whether any stylesheet has a `@starting-style` rule (where first transitions start from). */
   hasStartingStyle() {
     return this._documentIndex().starting;
+  }
+
+  /** Whether a rule styles `element` while it's pressed (`:active`, `:hover`). */
+  asksPress(element) {
+    return this._documentIndex().press.some((complex) => matchComplex(element, complex, {}));
   }
 
   /** Whether a rule asks where `element` is among its siblings: one coming or going can restyle it. */

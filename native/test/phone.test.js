@@ -498,3 +498,51 @@ test('a fixed element stays on the screen when the page is styled again', async 
   assert.equal(page.text('tabs'), undefined);
   page.renderer.unmount();
 });
+
+// ---- pressing
+
+test('a finger on an element is :active and :hover, for it and what it’s in; lifted, it isn’t', async () => {
+  const page = await draw(`li { color: black; } li:hover { color: blue; } button:active { background: red; } button:not(:disabled):hover { border: 1px solid green; } a:active { color: red; }
+    @media (hover: hover) { button:hover { margin: 9px; } }`,
+  '<ul><li><u>row</u><button id="b">Go</button></li><li><u>other</u></li></ul><button id="off" disabled>Off</button><p><a href="/x">link</a></p>');
+  const control = (id) => page.all('Pressable').find((n) => n.props.testID === id).parent;
+  const color = (text) => flat(page.text(text).props.style).color;
+  const other = document.querySelectorAll('li')[1];
+  const version = other._styleVersion;
+  await page.do(() => control('b').props.onPressIn());
+  const look = () => flat(page.all('Pressable').find((n) => n.props.testID === 'b').props.style);
+  assert.deepEqual([look().backgroundColor, look().borderTopColor, look().marginTop], ['rgb(255, 0, 0)', 'rgb(0, 128, 0)', undefined]);
+  assert.equal(color('row'), 'rgb(0, 0, 255)');
+  assert.equal(color('other'), 'rgb(0, 0, 0)');
+  assert.equal(other._styleVersion, version, 'the rows beside it aren’t styled again');
+  await page.do(() => control('b').props.onPressOut());
+  assert.notEqual(look().backgroundColor, 'rgb(255, 0, 0)');
+  assert.equal(color('row'), 'rgb(0, 0, 0)');
+  assert.equal(control('off').props.onPressIn, undefined);
+  await page.do(() => page.text('link').props.onPressIn());
+  assert.equal(color('link'), 'rgb(255, 0, 0)');
+  page.renderer.unmount();
+});
+
+test('one disabled or taken away by its own tap doesn’t stay pressed', async () => {
+  const page = await draw('p:hover { color: blue; } p { color: black; }', '<p><u>one</u><button id="a">a</button><button id="b">b</button></p><div><button id="c">c</button></div>');
+  const control = (id) => page.all('Pressable').find((n) => n.props.testID === id).parent;
+  const color = () => flat(page.text('one').props.style).color;
+  await page.do(() => control('a').props.onPressIn());
+  await page.do(() => { document.getElementById('a').disabled = true; });
+  await page.do(() => control('a').props.onPressOut());
+  assert.equal(color(), 'rgb(0, 0, 0)');
+  await page.do(() => control('b').props.onPressIn());
+  assert.equal(color(), 'rgb(0, 0, 255)');
+  await page.do(() => document.getElementById('b').remove()); // never let go of
+  await page.do(() => control('c').props.onPressIn());
+  assert.equal(color(), 'rgb(0, 0, 0)');
+  page.renderer.unmount();
+});
+
+test('a press no rule styles is dimmed', async () => {
+  const page = await draw('#b:active { background: red; }', '<button id="a">a</button><button id="b">b</button>');
+  const dim = (id) => flat(page.renderer.root.findAll((n) => n.props.testID === id && typeof n.props.style === 'function')[0].props.style({ pressed: true })).opacity;
+  assert.deepEqual([dim('a'), dim('b')], [0.7, undefined]);
+  page.renderer.unmount();
+});

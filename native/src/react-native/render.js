@@ -50,6 +50,38 @@ function restyle(node) {
   if (node._shadowRoot) for (const child of node._shadowRoot.childNodes) restyle(child);
 }
 
+/**
+ * A finger put on `node`, or taken off: it and the elements around it match `:active` and `:hover`
+ * meanwhile. Only what a rule asks about is styled again.
+ */
+function press(engine, node, on) {
+  const doc = node.ownerDocument;
+  const mark = (chain, pressed) => {
+    for (const element of chain) element._pressed = pressed;
+    const outermost = chain.filter((element) => element.isConnected && engine.asksPress(element)).pop();
+    if (!outermost) return;
+    restyle(outermost);
+    const parent = outermost.parentNode;
+    if (parent?.nodeType === 1) touch(parent);
+    else if (parent?.host) touch(parent.host);
+  };
+  // What was pressed before is let go of: kept, since one its own tap took off the page has
+  // nothing around it any more to find.
+  if (doc._pressed) mark(doc._pressed, false);
+  doc._pressed = null;
+  if (!on) return;
+  const chain = [];
+  for (let up = node; up; up = up.parentNode ?? up.host) if (up.nodeType === 1) chain.push(up);
+  doc._pressed = chain;
+  mark(chain, true);
+}
+
+/** The handlers that press a node (one that's disabled can't be, but its tap may be what disabled it). */
+const pressing = (engine, node, disabled = false) => ({ ...(disabled ? null : { onPressIn: () => press(engine, node, true) }), onPressOut: () => { if (node._pressed) press(engine, node, false); } });
+
+/** What a press looks like: the page's own rule for it, or dimmed. */
+const pressedStyle = (engine, node, pressed) => (pressed && !engine.asksPress(node) ? styles.pressed : null);
+
 export function trackStyles(engine, document) {
   /** Style an element again, and lay it out again in its parent (it may show now, or not). */
   const again = (element) => {
@@ -327,6 +359,7 @@ const InlineText = React.memo(function InlineText({ node, parentComputed }) {
   return h(Text, {
     style: background ? { ...textStyle(computed, engine), backgroundColor: background } : textStyle(computed, engine),
     onPress: pressable ? () => node.click() : undefined,
+    ...(pressable ? pressing(engine, node) : null),
     accessibilityRole: node.localName === 'a' ? 'link' : undefined,
     accessibilityLabel: node.getAttribute('aria-label') ?? undefined,
     ...(textLayout(computed) ?? {}),
@@ -653,7 +686,8 @@ export const NodeView = React.memo(function NodeView({ node, parentComputed, inF
     const disabled = (tag === 'button' && node.matches(':disabled')) || node.getAttribute('aria-disabled') === 'true';
     return h(Pressable, {
       ref: viewRef,
-      style: ({ pressed }) => [style, pressed && !disabled ? styles.pressed : null],
+      style: ({ pressed }) => [style, pressedStyle(engine, node, pressed && !disabled)],
+      ...pressing(engine, node, disabled),
       onLayout,
       onPress: () => node.click(),
       disabled,
@@ -791,7 +825,7 @@ function InputView({ node, computed, style, engine, multiline }) {
     }, checked ? h(Text, { style: { color: '#fff', fontSize: size * 0.7, lineHeight: size * 0.85, fontWeight: '700' } }, type === 'radio' ? '●' : '✓') : null);
   }
   if (type === 'submit' || type === 'reset' || type === 'button' || type === 'image') {
-    return h(Pressable, { onPress: () => node.click(), disabled, style: ({ pressed }) => [style, pressed ? styles.pressed : null], accessibilityRole: 'button' },
+    return h(Pressable, { onPress: () => node.click(), ...pressing(engine, node, disabled), disabled, style: ({ pressed }) => [style, pressedStyle(engine, node, pressed)], accessibilityRole: 'button' },
       h(Text, { style: textStyle(computed, engine) }, node.value || (type === 'submit' ? 'Submit' : type === 'reset' ? 'Reset' : '')));
   }
   if (isPickerType(type)) {
