@@ -221,7 +221,7 @@ export function animatedStyle(computed, element) {
     }
   }
   const color = values.get('color') !== computed.values.get('color') ? parseColor(values.get('color'), computed.parent?.color) ?? computed.color : computed.color;
-  const shown = { ...computed, values, color };
+  const shown = { ...computed, values, color, styled: new Map(), inherited: undefined };
   shown.forChildren = inherited ? shown : computed;
   return shown;
 }
@@ -281,6 +281,7 @@ export function startTransitions(engine, element, before, after, parent) {
   if (!before) {
     if (!engine.hasStartingStyle?.()) return;
     before = engine.compute(element, parent, { starting: true });
+    if (!before) return;
   }
   if (after.values.get('display') === 'none') return;
   const shownBefore = animatedStyle(before, element);

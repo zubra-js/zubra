@@ -118,12 +118,11 @@ function unescapeCss(text) {
 
 /** An element's ::before or ::after: `{ which, computed, text }`, or null when it has none. */
 function pseudoOf(engine, element, computed, which) {
-  if (!engine.mayHavePseudo(element)) return null;
   const cache = (element._pseudo ??= {});
   const hit = cache[which];
   if (hit && hit.parent === computed && hit.epoch === engine.epoch && hit.version === (element._styleVersion ?? 0)) return hit.value;
   const pc = engine.compute(element, computed, { pseudo: which });
-  const text = contentText(pc.values.get('content'), element);
+  const text = pc && contentText(pc.values.get('content'), element);
   const value = text === null || displayOf(pc) === 'none' ? null : { which, computed: pc, text, element };
   cache[which] = { parent: computed, epoch: engine.epoch, version: element._styleVersion ?? 0, value };
   return value;
@@ -842,8 +841,9 @@ export function DocumentView({ document, engine, node = document.body, scroll = 
       if (ref?.current && !ref.current.isFocused?.()) ref.current.focus();
       if (!element) for (const r of inputs.values()) r.current?.blur?.();
     };
-    // New component stylesheets restyle the page.
-    engine.onSheetsChanged = () => { engine.epoch++; rerender(); };
+    // New component stylesheets restyle the page (whoever tells it has raised the epoch: raising
+    // it again here would style a page twice that had already been drawn with them).
+    engine.onSheetsChanged = rerender;
     return () => { document._onFocus = null; engine.onSheetsChanged = null; };
   }, [document, engine]);
   watchSheets(document, engine);
@@ -877,7 +877,8 @@ export function DocumentView({ document, engine, node = document.body, scroll = 
 }
 
 // document.adoptedStyleSheets is assigned as components define themselves; notice each new sheet.
-function watchSheets(document, engine) {
+function watchSheets(document, latest) {
+  document._styledBy = latest; // the engine drawing it now
   if (document._sheetsWatched) return;
   document._sheetsWatched = true;
   let sheets = document.adoptedStyleSheets ?? [];
@@ -886,7 +887,8 @@ function watchSheets(document, engine) {
     get: () => sheets,
     set: (next) => {
       sheets = next;
-      for (const sheet of next) sheet._onChange ??= () => { engine.epoch++; engine.onSheetsChanged?.(); };
+      const engine = document._styledBy;
+      for (const sheet of next) sheet._onChange ??= () => { document._styledBy.epoch++; document._styledBy.onSheetsChanged?.(); };
       engine.epoch++;
       queueMicrotask(() => engine.onSheetsChanged?.());
     },

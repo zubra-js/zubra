@@ -222,3 +222,20 @@ test('a sticky header follows the scroll offset, within its containing block', a
   layout.of = () => ({ y: 0, height: 0 });
   renderer.unmount();
 });
+
+test('a component’s stylesheet arriving redraws the page, without making the styles it was just drawn with stale', async () => {
+  document.body.innerHTML = '<i>after</i>';
+  const engine = new StyleEngine(document);
+  let renderer;
+  await act(async () => { renderer = TestRenderer.create(React.createElement(DocumentView, { document, engine })); });
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync('i { color: red; }');
+  await act(async () => { document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]; await settle(); });
+  const text = renderer.root.findAll((n) => n.type === 'Text' && textOf(n) === 'after').at(-1);
+  assert.equal(flat(text.props.style).color, 'rgb(255, 0, 0)');
+  const epoch = engine.epoch;
+  await act(async () => { engine.onSheetsChanged(); });
+  assert.equal(engine.epoch, epoch);
+  document.adoptedStyleSheets = document.adoptedStyleSheets.filter((one) => one !== sheet);
+  renderer.unmount();
+});

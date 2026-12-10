@@ -746,6 +746,12 @@ export class Element extends Node {
     for (let i = 0; i < attrs.length; i++) if (attrs[i].name === key) return attrs[i].value;
     return null;
   }
+  /** An attribute by its exact (lowercase) name: what the style engine asks for, by the thousand. */
+  _attr(name) {
+    const attrs = this._attrs;
+    for (let i = 0; i < attrs.length; i++) if (attrs[i].name === name) return attrs[i].value;
+    return null;
+  }
   getAttributeNS(_, name) { return this.getAttribute(name); }
   hasAttribute(name) { return this.getAttribute(name) !== null; }
   hasAttributeNS(_, name) { return this.hasAttribute(name); }

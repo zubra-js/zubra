@@ -246,6 +246,18 @@ function withinScope(element, root) {
   return false;
 }
 
+const NO_CLASSES = new Set();
+/** An element's classes as a set, split again only when its class attribute changes. */
+export function classesOf(element) {
+  const text = element._attr('class');
+  if (!text) return NO_CLASSES;
+  if (element._classText !== text) {
+    element._classText = text;
+    element._classSet = new Set(text.split(/\s+/).filter(Boolean));
+  }
+  return element._classSet;
+}
+
 function matchCompound(element, compound, context) {
   for (const test of compound.tests) if (!matchTest(element, test, context)) return false;
   return true;
@@ -254,8 +266,8 @@ function matchCompound(element, compound, context) {
 function matchTest(element, test, context) {
   switch (test.kind) {
     case 'tag': return element.localName === test.name;
-    case 'class': return element.classList.contains(test.name);
-    case 'id': return element.getAttribute('id') === test.name;
+    case 'class': return classesOf(element).has(test.name);
+    case 'id': return element._attr('id') === test.name;
     case 'attr': return matchAttribute(element, test);
     case 'not': return !test.list.some((c) => matchComplex(element, c, { ...context, scopeRoot: null, pseudoElement: null }));
     case 'is': case 'where': return test.list.some((c) => matchComplex(element, c, { ...context, pseudoElement: null }));
@@ -328,7 +340,7 @@ function isDisabled(element) {
 }
 
 function matchAttribute(element, test) {
-  const actual = element.getAttribute(test.name);
+  const actual = element._attr(test.name);
   if (actual === null) return false;
   if (!test.op) return true;
   const a = test.insensitive ? actual.toLowerCase() : actual;

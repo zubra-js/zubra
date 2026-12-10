@@ -148,3 +148,14 @@ test('a form post carries the page’s Origin, as a browser’s does', async () 
   assert.equal(post.origin, 'https://origin.example');
   assert.equal(seen[0].origin, undefined, 'not on a page load');
 });
+
+// React Native draws at the end of the tick: what isn't announced in the same tick as the page
+// is drawn twice. (The test renderer draws later, so this is what it's told, and when.)
+test('a new page is announced to be drawn from the root, once, with its content', async () => {
+  const { app, renderer } = await open('/');
+  const told = [];
+  app.engine.onSheetsChanged = () => told.push([app.state.status, !!app.document.querySelector('tasks-page')]);
+  await act(async () => { await app.navigate('/tasks'); });
+  assert.deepEqual(told, [['loading', true]]);
+  renderer.unmount();
+});

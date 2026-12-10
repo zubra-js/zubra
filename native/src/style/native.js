@@ -20,6 +20,7 @@ const JUSTIFY = {
 /** The display a computed style ends up with ('none', 'flex', 'grid', 'block', 'inline' …). */
 export function displayOf(computed) {
   const value = computed.values.get('display') ?? 'inline';
+  if (!value.includes(' ')) return value;
   return value.trim().split(/\s+/).find((v) => v !== 'block' && v !== 'inline' && v !== 'flow-root' && v !== 'flow') ?? value.trim().split(/\s+/)[0];
 }
 
@@ -40,8 +41,23 @@ function color(value, computed) {
   return parsed ? formatColor(parsed) : undefined;
 }
 
-/** The React Native style for an element's box (a View). */
+// Styles already converted, by the computed values they came from (which elements share).
+const viewStyles = new WeakMap();
+const textStyles = new WeakMap();
+
+function converted(cache, computed, engine, kind, convert) {
+  let kinds = cache.get(computed.values);
+  // (The lengths in them are the screen's: another one, or another root size, starts afresh.)
+  if (!kinds || kinds.media !== engine.media || kinds.root !== engine.rootFontSize) cache.set(computed.values, (kinds = { media: engine.media, root: engine.rootFontSize }));
+  return { ...(kinds[kind] ??= convert()) };
+}
+
+/** The React Native style for an element's box (a View): the caller's own copy. */
 export function viewStyle(computed, engine, { flexItem = false, gridItem = false, holdsBlocks = false } = {}) {
+  return converted(viewStyles, computed, engine, `${flexItem ? 1 : 0}${gridItem ? 1 : 0}${holdsBlocks ? 1 : 0}`, () => toViewStyle(computed, engine, { flexItem, gridItem, holdsBlocks }));
+}
+
+function toViewStyle(computed, engine, { flexItem, gridItem, holdsBlocks }) {
   const v = computed.values;
   const context = lengthContext(computed, engine);
   const style = {};
@@ -261,6 +277,10 @@ const WEIGHTS = { normal: '400', bold: '700', lighter: '300', bolder: '700' };
 
 /** The React Native style for text (inherited properties). */
 export function textStyle(computed, engine) {
+  return converted(textStyles, computed, engine, 'text', () => toTextStyle(computed, engine));
+}
+
+function toTextStyle(computed, engine) {
   const v = computed.values;
   const style = { color: formatColor(computed.color), fontSize: round(computed.fontSize) };
   const weight = v.get('font-weight');

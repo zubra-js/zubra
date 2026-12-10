@@ -7,7 +7,7 @@ import { flushStyles } from './motion.js';
 import { parseStylesheet } from './css.js';
 import { expand, INHERITED } from './shorthands.js';
 import { substituteVars, parseColor, length } from './values.js';
-import { matchComplex, compareSpecificity } from '../dom/selectors.js';
+import { matchComplex, compareSpecificity, classesOf } from '../dom/selectors.js';
 import { parseDeclarations } from '../dom/nodes.js';
 import { evaluateMedia } from '../dom/window.js';
 
@@ -73,23 +73,19 @@ function parsed(text) {
   let found = parsedCache.get(text);
   if (!found) {
     found = parseStylesheet(text);
-    // An index by the rule's subject: id, class or tag, or '*' for the rest.
-    found.index = new Map();
-    for (const rule of found.rules) {
-      for (const complex of rule.selector) {
-        const subject = complex.compounds[complex.compounds.length - 1];
-        const key = keyOf(subject);
-        let list = found.index.get(key);
-        if (!list) found.index.set(key, (list = []));
-        list.push({ rule, complex });
-        // Which elements can have a ::before or ::after: the keys of those rules' subjects.
-        if (subject.pseudoElement === 'before' || subject.pseudoElement === 'after') (found.pseudoKeys ??= new Set()).add(key);
-      }
-    }
-    if (parsedCache.size > 200) parsedCache.clear();
+    for (const rule of found.rules) rule.generates = rule.declarations.some(([name]) => name === 'content');
+    // (An app has a sheet per component, so a big one has hundreds in force at once.)
+    if (parsedCache.size > 2000) parsedCache.clear();
     parsedCache.set(text, found);
   }
   return found;
+}
+
+/** An adopted stylesheet's parsed rules, kept on it until its text changes. */
+function parsedSheet(sheet) {
+  const text = sheet._cssText ?? '';
+  if (sheet._parsedText !== text) { sheet._parsedText = text; sheet._parsed = parsed(text); }
+  return sheet._parsed;
 }
 
 function keyOf(compound) {
@@ -102,16 +98,65 @@ function keyOf(compound) {
   return '*';
 }
 
-function candidates(sheet, element) {
-  const out = [];
-  const push = (key) => { const list = sheet.index.get(key); if (list) out.push(...list); };
-  push('*');
-  push(element.localName);
-  const id = element.getAttribute('id');
-  if (id) push(`#${id}`);
-  const cls = element.getAttribute('class');
-  if (cls) for (const name of new Set(cls.split(/\s+/).filter(Boolean))) push(`.${name}`);
-  return out;
+let nextRule = 1;
+
+/**
+ * Many sheets' rules as one index, so styling an element looks at the rules that could match it
+ * rather than at every sheet: those for the element itself, by the key of their subject (id, class,
+ * tag, or '*' for the rest), and those for its ::before and ::after. What doesn't depend on the
+ * element is worked out here, once: media queries, @supports, and each layer's rank.
+ */
+function indexRules(sheets, media, before = null) {
+  const layers = before ? before.layers.slice() : [];
+  for (const { sheet } of sheets) for (const layer of sheet.layers) if (!layers.includes(layer)) layers.push(layer);
+  const rank = new Map(layers.map((layer, i) => [layer, i]));
+  const index = { layers, sheets: (before?.sheets ?? 0) + sheets.length, element: new Map(), before: new Map(), after: new Map(), starting: false };
+  const queries = new Map();
+  const holds = (query) => {
+    let found = queries.get(query);
+    if (found === undefined) queries.set(query, (found = evaluateMedia(query, media)));
+    return found;
+  };
+  sheets.forEach(({ origin, sheet, shadow, hostOf }, i) => {
+    const sheetIndex = (before?.sheets ?? 0) + i;
+    for (const rule of sheet.rules) {
+      if (rule.starting) index.starting = true;
+      if (!rule.supports || !rule.media.every(holds)) continue;
+      const layer = rule.layer === null ? Infinity : rank.get(rule.layer) ?? layers.length;
+      for (const complex of rule.selector) {
+        const subject = complex.compounds[complex.compounds.length - 1];
+        const of = subject.pseudoElement ? index[subject.pseudoElement] : index.element;
+        // (::placeholder, ::marker, ::selection: nothing a phone draws.)
+        if (!(of instanceof Map)) continue;
+        const key = keyOf(subject);
+        let list = of.get(key);
+        if (!list) of.set(key, (list = []));
+        list.push({ id: nextRule++, rule, complex, origin, layer, order: sheetIndex * 1e6 + rule.order, shadow, hostOf });
+      }
+    }
+  });
+  return index;
+}
+
+/** The keys an element's rules are indexed under. */
+function keysOf(element) {
+  const keys = ['*', element.localName];
+  const id = element._attr('id');
+  if (id) keys.push(`#${id}`);
+  for (const name of classesOf(element)) keys.push(`.${name}`);
+  return keys;
+}
+
+// expand() for a declaration: the same few hundred are asked for again and again.
+const expanded = new Map();
+function longhands(name, value) {
+  const key = `${name}:${value}`;
+  let found = expanded.get(key);
+  if (!found) {
+    if (expanded.size > 5000) expanded.clear();
+    expanded.set(key, (found = expand(name, value)));
+  }
+  return found;
 }
 
 export class StyleEngine {
@@ -131,110 +176,123 @@ export class StyleEngine {
 
   /** Whether any stylesheet has a `@starting-style` rule (where first transitions start from). */
   hasStartingStyle() {
-    return this.sheetsFor(this.document).some(({ sheet }) => sheet.rules.some((rule) => rule.starting));
+    return this._documentIndex().starting;
   }
 
   /** The sheets in force for elements in `root` (the document or a shadow root), in order. */
   sheetsFor(root) {
-    // The document's sheets change only with the epoch (a page shown, a component's sheet
-    // adopted): looked up once per epoch, not once per element.
-    if (this._sheets?.epoch === this.epoch && this._sheets.root === root) return this._sheets.list;
-    const list = this._collectSheets(root);
-    this._sheets = { epoch: this.epoch, root, list };
-    return list;
-  }
-
-  /** Whether any stylesheet could give `element` a ::before or ::after. */
-  mayHavePseudo(element) {
-    const keys = [];
-    for (const { sheet } of this.sheetsFor(this.document)) if (sheet.pseudoKeys) keys.push(sheet.pseudoKeys);
-    if (!keys.length) return false;
-    const has = (key) => keys.some((set) => set.has(key));
-    if (has('*') || has(element.localName)) return true;
-    const id = element.getAttribute('id');
-    if (id && has(`#${id}`)) return true;
-    const cls = element.getAttribute('class');
-    return !!cls && cls.split(/\s+/).some((name) => name && has(`.${name}`));
-  }
-
-  _collectSheets(root) {
-    const sheets = [{ origin: UA, sheet: parsed(USER_AGENT_CSS) }];
-    for (const text of this.appStyles) sheets.push({ origin: AUTHOR, sheet: parsed(text) });
-    const doc = this.document;
-    for (const style of doc.querySelectorAll('style')) sheets.push({ origin: AUTHOR, sheet: parsed(style.textContent) });
-    for (const sheet of doc.adoptedStyleSheets ?? []) if (!sheet.disabled) sheets.push({ origin: AUTHOR, sheet: parsed(sheet._cssText ?? '') });
-    if (root && root !== doc) {
-      for (const sheet of root.adoptedStyleSheets ?? []) if (!sheet.disabled) sheets.push({ origin: AUTHOR, sheet: parsed(sheet._cssText ?? ''), shadow: root });
-      for (const style of root.querySelectorAll?.('style') ?? []) sheets.push({ origin: AUTHOR, sheet: parsed(style.textContent), shadow: root });
-    }
-    return sheets;
+    const sheets = this._documentSheets();
+    return root && root.nodeType === 11 && root.host ? [...sheets, ...shadowSheets(root)] : sheets;
   }
 
   /**
-   * The computed style of `element`, given its parent's (null at the top): `{ values, custom,
-   * fontSize, color }`, where `values` maps longhand properties to their substituted values.
+   * The document's sheets change only with the epoch (a page shown, a component's sheet adopted):
+   * looked up once per epoch, and indexed again only if they, or the screen, really changed.
    */
+  _documentSheets() {
+    if (this._sheets?.epoch === this.epoch) return this._sheets.list;
+    const list = [{ origin: UA, sheet: parsed(USER_AGENT_CSS) }];
+    const doc = this.document;
+    for (const text of this.appStyles) list.push({ origin: AUTHOR, sheet: parsed(text) });
+    for (const style of doc.querySelectorAll('style')) list.push({ origin: AUTHOR, sheet: parsed(style.textContent) });
+    for (const sheet of doc.adoptedStyleSheets ?? []) if (!sheet.disabled) list.push({ origin: AUTHOR, sheet: parsedSheet(sheet) });
+    const was = this._sheets;
+    const screen = JSON.stringify(this.media);
+    const same = was && was.screen === screen && was.list.length === list.length && was.list.every((one, i) => one.sheet === list[i].sheet && one.origin === list[i].origin);
+    this._sheets = same ? { ...was, epoch: this.epoch } : { epoch: this.epoch, list, screen, index: null };
+    this._shadowIndexes = new WeakMap();
+    return this._sheets.list;
+  }
+
+  _documentIndex() {
+    const list = this._documentSheets();
+    return (this._sheets.index ??= indexRules(list, this.media));
+  }
+
+  /** The rules of a shadow root's own sheets: for what's in it, or (`:host`) for its host. */
+  _shadowIndex(root, host) {
+    const document = this._documentIndex();
+    let found = this._shadowIndexes.get(root);
+    if (!found) this._shadowIndexes.set(root, (found = {}));
+    return host
+      ? (found.host ??= indexRules(shadowSheets(root).map(({ origin, sheet }) => ({ origin, sheet, hostOf: root.host })), this.media, document))
+      : (found.inner ??= indexRules(shadowSheets(root), this.media, document));
+  }
+
+  /** The rules that match `element` (or its `pseudo`), in no order. */
+  _matching(element, parent, pseudo, starting) {
+    const root = element.getRootNode();
+    const indexes = [this._documentIndex()];
+    if (root.nodeType === 11 && root.host) indexes.push(this._shadowIndex(root, false));
+    // The host's own shadow sheets style it through :host.
+    if (element._shadowRoot) indexes.push(this._shadowIndex(element._shadowRoot, true));
+    const keys = keysOf(element);
+    const matched = [];
+    for (const index of indexes) {
+      const rules = index[pseudo ?? 'element'];
+      if (!rules.size) continue;
+      for (const key of keys) {
+        const list = rules.get(key);
+        if (!list) continue;
+        for (const entry of list) {
+          const { rule, complex, shadow, hostOf } = entry;
+          if (rule.starting && !starting) continue;
+          let scope = null;
+          if (rule.scope) {
+            scope = rule.scope.root ? closestMatching(element, rule.scope.root) : (shadow ?? null);
+            if (rule.scope.root && !scope) continue;
+          }
+          if (!matchComplex(element, complex, { scope: scope ?? undefined, scopeRoot: scope ?? undefined, host: hostOf ?? shadow?.host, pseudoElement: pseudo })) continue;
+          if (scope && rule.scope.limit && limited(element, scope, rule.scope.limit)) continue;
+          if (rule.containers && !rule.containers.every((c) => this.containerMatches(c, parent))) continue;
+          matched.push(entry);
+        }
+      }
+    }
+    return matched;
+  }
+
   /** The `@keyframes` named `name` in force for `element`, or null: the last one defined wins. */
   keyframes(name, element) {
     const root = element.getRootNode();
     let found = null;
-    for (const { sheet } of this.sheetsFor(root.nodeType === 11 ? root : this.document)) found = sheet.keyframes?.get(name) ?? found;
+    for (const { sheet } of this.sheetsFor(root)) found = sheet.keyframes?.get(name) ?? found;
     return found;
   }
 
   compute(element, parent, { pseudo = null, starting = false } = {}) {
-    const root = element.getRootNode();
-    const sheets = this.sheetsFor(root.nodeType === 11 ? root : this.document);
-    // The host's own shadow sheets style it through :host.
-    if (element._shadowRoot) {
-      for (const sheet of element._shadowRoot.adoptedStyleSheets ?? []) sheets.push({ origin: AUTHOR, sheet: parsed(sheet._cssText ?? ''), hostOf: element });
-    }
-    const layerOrder = [];
-    for (const { sheet } of sheets) for (const layer of sheet.layers) if (!layerOrder.includes(layer)) layerOrder.push(layer);
-    const rank = (layer) => {
-      if (layer === null) return Infinity;
-      // A sublayer sorts with (before) its parent: compare by the full path's first occurrence.
-      const at = layerOrder.indexOf(layer);
-      return at === -1 ? layerOrder.length : at;
-    };
+    const matched = this._matching(element, parent, pseudo, starting);
+    // No rule gives it `content`: no ::before or ::after, and no style to work out.
+    if (pseudo && !matched.some((m) => m.rule.generates)) return null;
+    // No @starting-style for it: nowhere for a first transition to start from.
+    if (starting && !matched.some((m) => m.rule.starting)) return null;
+    const style = pseudo ? null : element._attr('style');
 
-    const matched = [];
-    sheets.forEach(({ origin, sheet, shadow, hostOf }, sheetIndex) => {
-      for (const { rule, complex } of candidates(sheet, element)) {
-        if (rule.media.length && !rule.media.every((q) => evaluateMedia(q, this.media))) continue;
-        if (rule.containers && !rule.containers.every((c) => this.containerMatches(c, parent))) continue;
-        if (!rule.supports) continue;
-        if (rule.starting && !starting) continue;
-        let scope = null;
-        if (rule.scope) {
-          scope = rule.scope.root ? closestMatching(element, rule.scope.root) : (shadow ?? null);
-          if (rule.scope.root && !scope) continue;
-          if (rule.scope.limit && scope && limited(element, scope, rule.scope.limit)) continue;
-        }
-        const context = { scope: scope ?? undefined, scopeRoot: scope ?? undefined, host: hostOf ?? shadow?.host, pseudoElement: pseudo };
-        if (!matchComplex(element, complex, context)) continue;
-        matched.push({ rule, origin, specificity: complex.specificity, layer: rank(rule.layer), order: sheetIndex * 1e6 + rule.order });
-      }
-    });
+    // Elements under one parent that match the same rules have the same style (a list's rows and
+    // their cells): worked out once.
+    const key = parent ? `${matched.map((m) => m.id).join()}|${pseudo ?? ''}|${style ?? ''}` : null;
+    const shared = key !== null ? parent.styled.get(key) : undefined;
+    if (shared) return { ...shared, element, parent, width: undefined };
 
     // Declarations in increasing priority, so a later one overrides an earlier.
     const declarations = [];
     for (const m of matched) {
       for (const [name, value, important] of m.rule.declarations) {
-        declarations.push({ name, value, important, origin: m.origin, layer: m.layer, specificity: m.specificity, order: m.order, inline: false });
+        declarations.push({ name, value, important, origin: m.origin, layer: m.layer, specificity: m.complex.specificity, order: m.order, inline: false });
       }
     }
-    const inline = pseudo ? null : element.getAttribute('style');
-    if (inline) {
+    if (style) {
       let k = 0;
-      for (const [name, value, important] of parseDeclarations(inline)) {
+      for (const [name, value, important] of parseDeclarations(style)) {
         declarations.push({ name, value, important, origin: AUTHOR, layer: Infinity, specificity: [1e3, 0, 0], order: 1e12 + k++, inline: true });
       }
     }
     declarations.sort(comparePriority);
 
     // Custom properties first (they inherit), then everything else with var() substituted.
-    const custom = new Map(parent?.custom ?? []);
+    // (an element that sets none has its parent's, the same map).
+    let custom = parent?.custom ?? new Map();
+    if (declarations.some((d) => d.name.startsWith('--'))) custom = new Map(custom);
     for (const d of declarations) {
       if (!d.name.startsWith('--')) continue;
       if (d.value === 'initial') custom.delete(d.name);
@@ -243,19 +301,19 @@ export class StyleEngine {
     }
     const values = new Map();
     const own = new Set(); // longhands this element declares itself
-    if (parent) for (const [name, value] of parent.values) if (INHERITED.has(name)) values.set(name, value);
+    if (parent) for (const [name, value] of (parent.inherited ??= [...parent.values].filter(([name]) => INHERITED.has(name)))) values.set(name, value);
     for (const d of declarations) {
       if (d.name.startsWith('--')) continue;
       const substituted = substituteVars(d.value, custom);
       if (substituted === null) {
         // Invalid at computed-value time: inherited properties inherit, others are unset.
-        for (const [longhand] of expand(d.name, 'unset')) {
+        for (const [longhand] of longhands(d.name, 'unset')) {
           if (INHERITED.has(longhand) && parent?.values.has(longhand)) values.set(longhand, parent.values.get(longhand));
           else values.delete(longhand);
         }
         continue;
       }
-      for (const [longhand, value] of expand(d.name, substituted.trim())) {
+      for (const [longhand, value] of longhands(d.name, substituted.trim())) {
         if (value === 'inherit' || (value === 'unset' && INHERITED.has(longhand))) {
           if (parent?.values.has(longhand)) values.set(longhand, parent.values.get(longhand));
           else values.delete(longhand);
@@ -273,7 +331,11 @@ export class StyleEngine {
     const parentColor = parent?.color ?? [0, 0, 0, 1];
     const colorValue = values.get('color');
     const color = colorValue ? parseColor(colorValue, parentColor) ?? parentColor : parentColor;
-    return { values, custom, fontSize, color, element, own, parent };
+    // `styled`, the styles of its children by the rules they match, is shared with the elements
+    // that share this one: their children have the same parent style too.
+    const computed = { values, custom, fontSize, color, element, own, parent, styled: new Map() };
+    if (key !== null) parent.styled.set(key, computed);
+    return computed;
   }
 
   /**
@@ -286,7 +348,9 @@ export class StyleEngine {
       const type = at.values.get('container-type');
       if (!type || type === 'normal') continue;
       if (name && !(at.values.get('container-name') ?? '').split(/\s+/).includes(name)) continue;
-      const width = this.widthOf(at);
+      // (Its width is asked for by every container rule under it: worked out once an epoch.)
+      if (at.width?.epoch !== this.epoch) at.width = { epoch: this.epoch, is: this.widthOf(at) };
+      const width = at.width.is;
       at.element._containerWidth = width;
       return evaluateMedia(query.replace(/inline-size/g, 'width').replace(/block-size/g, 'height'), { width, height: this.media.height, dark: this.media.dark });
     }
@@ -317,6 +381,13 @@ export class StyleEngine {
     const border = (side) => ((computed.values.get(`border-${side}-style`) ?? 'none') === 'none' ? 0 : one(`border-${side}-width`));
     return one('padding-left') + one('padding-right') + border('left') + border('right');
   }
+}
+
+function shadowSheets(root) {
+  const list = [];
+  for (const sheet of root.adoptedStyleSheets ?? []) if (!sheet.disabled) list.push({ origin: AUTHOR, sheet: parsedSheet(sheet), shadow: root });
+  for (const style of root.querySelectorAll?.('style') ?? []) list.push({ origin: AUTHOR, sheet: parsed(style.textContent), shadow: root });
+  return list;
 }
 
 function comparePriority(a, b) {

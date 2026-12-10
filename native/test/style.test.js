@@ -117,3 +117,55 @@ test('gradients reach React Native with colors it reads', () => {
   assert.equal(view.backgroundImage, 'linear-gradient(to right, rgb(255, 0, 0), rgb(128, 128, 128) 80%)');
   assert.equal(view.backgroundColor, 'rgb(255, 0, 0)', 'and a solid fallback');
 });
+
+test('elements that match the same rules under the same style share it; one that differs has its own', () => {
+  const css = 'li { color: red; } li.odd { color: blue; } li b { margin: 1px; }';
+  const { engine } = styled(css, '<ul><li><b>a</b></li><li><b>b</b></li><li class="odd"><b>c</b></li><li style="color: green"><b>d</b></li></ul>', 'ul');
+  const ul = engine.compute(document.querySelector('ul'), null);
+  const rows = [...document.querySelectorAll('li')].map((li) => engine.compute(li, ul));
+  const cells = [...document.querySelectorAll('b')].map((b, i) => engine.compute(b, rows[i]));
+  assert.equal(rows[0].values, rows[1].values, 'two alike');
+  assert.equal(rows[1].element, document.querySelectorAll('li')[1], 'each still its own element’s');
+  assert.equal(cells[0].values, cells[1].values, 'and their children');
+  assert.equal(cells[1].parent, rows[1]);
+  assert.deepEqual(rows.map((r) => textStyle(r, engine).color), ['rgb(255, 0, 0)', 'rgb(255, 0, 0)', 'rgb(0, 0, 255)', 'rgb(0, 128, 0)']);
+  assert.deepEqual(cells.map((c) => textStyle(c, engine).color), ['rgb(255, 0, 0)', 'rgb(255, 0, 0)', 'rgb(0, 0, 255)', 'rgb(0, 128, 0)'], 'inherited from its own row');
+  // A style converted for drawing is the caller's to change.
+  viewStyle(cells[0], engine).marginTop = 99;
+  assert.equal(viewStyle(cells[1], engine).marginTop, 1);
+});
+
+test('a sheet adopted later, or a screen turned, styles the next elements by the rules then in force', () => {
+  const { engine } = styled('p { color: red; } @media (min-width: 600px) { p { color: blue; } }', '<p>a</p>', 'p');
+  const p = document.querySelector('p');
+  const color = () => textStyle(engine.compute(p, null), engine).color;
+  assert.equal(color(), 'rgb(255, 0, 0)');
+  engine.media = { ...engine.media, width: 800 };
+  engine.epoch++;
+  assert.equal(color(), 'rgb(0, 0, 255)', 'the wider screen’s');
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync('p { color: green; }');
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  engine.epoch++;
+  assert.equal(color(), 'rgb(0, 128, 0)', 'the new sheet’s');
+  sheet.replaceSync('p { color: red; }');
+  engine.epoch++;
+  assert.equal(color(), 'rgb(255, 0, 0)', 'its new text’s');
+  document.adoptedStyleSheets = document.adoptedStyleSheets.filter((one) => one !== sheet);
+});
+
+test('a shadow root’s rules style what’s in it and (:host) its host, and nothing outside', () => {
+  const { engine } = styled('', '<x-box></x-box><p>out</p>', 'x-box');
+  const host = document.querySelector('x-box');
+  host.attachShadow({ mode: 'open' }).innerHTML = '<style>:host { color: blue; } p { color: green; }</style><p>in</p>';
+  const of = (element) => textStyle(engine.compute(element, null), engine).color;
+  assert.equal(of(host), 'rgb(0, 0, 255)');
+  assert.equal(of(host.shadowRoot.querySelector('p')), 'rgb(0, 128, 0)');
+  assert.equal(of(document.querySelector('p')), 'rgb(0, 0, 0)');
+});
+
+test('an element no rule gives `content` has no ::before to work out', () => {
+  const { engine } = styled('*::before { box-sizing: border-box; } p::before { content: "x"; }', '<p>a</p><b>c</b>', 'p');
+  assert.equal(engine.compute(document.querySelector('b'), null, { pseudo: 'before' }), null);
+  assert.equal(engine.compute(document.querySelector('p'), null, { pseudo: 'before' }).values.get('content'), '"x"');
+});

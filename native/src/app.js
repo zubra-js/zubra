@@ -121,6 +121,8 @@ export function createApp(options = {}) {
       return style;
     }));
     if (title) document.title = title;
+    // The old page goes first: what's left of it isn't styled again for the new page's attributes.
+    target.replaceChildren();
     if (body.localName === 'body') {
       for (const attr of target.getAttributeNames()) target.removeAttribute(attr);
       for (const { name, value } of body.attributes) target.setAttribute(name, value);
@@ -130,7 +132,7 @@ export function createApp(options = {}) {
     // Moving the nodes into the live document upgrades the custom elements, which hydrate.
     const content = document.importNode(body.localName === 'body' ? fragmentOf(inert, body) : body, true);
     target.replaceChildren(content);
-    engine.epoch++;
+    redrawn();
     focusAutofocus();
     for (const run of pageScripts) {
       try {
@@ -139,6 +141,12 @@ export function createApp(options = {}) {
         globalThis.reportError?.(error);
       }
     }
+  }
+
+  /** A new page: drawn from the root down, once (its styles and its content have both changed). */
+  function redrawn() {
+    engine.epoch++;
+    engine.onSheetsChanged?.();
   }
 
   function fragmentOf(doc, element) {
@@ -167,7 +175,7 @@ export function createApp(options = {}) {
       const shell = options.shell ? document.createElement(options.shell) : null;
       if (shell) { Object.assign(shell, options.shellProps?.({ url: new URL(url) }) ?? {}); shell.append(element); }
       document.body.replaceChildren(shell ?? element);
-      engine.epoch++;
+      redrawn();
       focusAutofocus();
       return;
     }
