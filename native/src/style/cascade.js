@@ -3,6 +3,7 @@
 // properties, inheritance and font sizes resolved — the computed values the renderer converts to
 // React Native styles.
 
+import { flushStyles } from './motion.js';
 import { parseStylesheet } from './css.js';
 import { expand, INHERITED } from './shorthands.js';
 import { substituteVars, parseColor, length } from './values.js';
@@ -124,6 +125,13 @@ export class StyleEngine {
     this.media = options.media ?? { width: 390, height: 844, dark: false };
     this.rootFontSize = 16;
     this.epoch = 0;
+    // getAnimations() brings styles up to date first, so the transitions a change starts are there.
+    document._flushStyles = (element) => flushStyles(this, element);
+  }
+
+  /** Whether any stylesheet has a `@starting-style` rule (where first transitions start from). */
+  hasStartingStyle() {
+    return this.sheetsFor(this.document).some(({ sheet }) => sheet.rules.some((rule) => rule.starting));
   }
 
   /** The sheets in force for elements in `root` (the document or a shadow root), in order. */
@@ -166,7 +174,15 @@ export class StyleEngine {
    * The computed style of `element`, given its parent's (null at the top): `{ values, custom,
    * fontSize, color }`, where `values` maps longhand properties to their substituted values.
    */
-  compute(element, parent, { pseudo = null } = {}) {
+  /** The `@keyframes` named `name` in force for `element`, or null: the last one defined wins. */
+  keyframes(name, element) {
+    const root = element.getRootNode();
+    let found = null;
+    for (const { sheet } of this.sheetsFor(root.nodeType === 11 ? root : this.document)) found = sheet.keyframes?.get(name) ?? found;
+    return found;
+  }
+
+  compute(element, parent, { pseudo = null, starting = false } = {}) {
     const root = element.getRootNode();
     const sheets = this.sheetsFor(root.nodeType === 11 ? root : this.document);
     // The host's own shadow sheets style it through :host.
@@ -188,6 +204,7 @@ export class StyleEngine {
         if (rule.media.length && !rule.media.every((q) => evaluateMedia(q, this.media))) continue;
         if (rule.containers && !rule.containers.every((c) => this.containerMatches(c, parent))) continue;
         if (!rule.supports) continue;
+        if (rule.starting && !starting) continue;
         let scope = null;
         if (rule.scope) {
           scope = rule.scope.root ? closestMatching(element, rule.scope.root) : (shadow ?? null);

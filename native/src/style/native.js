@@ -205,9 +205,19 @@ export function viewStyle(computed, engine, { flexItem = false, gridItem = false
     const converted = shadowWithColors(shadow, computed);
     if (converted) style.boxShadow = converted;
   }
+  // `translate`, `rotate` and `scale` come before `transform`, as on the web.
+  const parts = [];
+  const translate = v.get('translate');
+  if (translate && translate !== 'none') { const [x, y = '0px'] = splitValue(translate); parts.push(`translate(${x}, ${y})`); }
+  const rotate = v.get('rotate');
+  if (rotate && rotate !== 'none' && /^-?[\d.]+(deg|rad|turn)$/.test(rotate)) parts.push(`rotate(${rotate})`);
+  const scale = v.get('scale');
+  if (scale && scale !== 'none') { const [x, y = x] = splitValue(scale); parts.push(`scale(${x}, ${y})`); }
   const transform = v.get('transform');
-  if (transform && transform !== 'none' && /^(\s*(translate[XY]?|scale[XY]?|rotate[XYZ]?|skew[XY]?)\([^)]*\))+\s*$/.test(transform) && !/%|em|rem/.test(transform)) {
-    style.transform = transform;
+  if (transform && transform !== 'none') parts.push(transform);
+  const combined = parts.join(' ').replace(/translate\(([^,)]+),\s*([^)]+)\)/g, 'translateX($1) translateY($2)').replace(/scale\(([^,)]+),\s*([^)]+)\)/g, 'scaleX($1) scaleY($2)');
+  if (combined && /^(\s*(translate[XY]?|scale[XY]?|rotate[XYZ]?|skew[XY]?)\([^)]*\))+\s*$/.test(combined) && !/%|em|rem/.test(combined)) {
+    style.transform = combined;
   }
   return style;
 }

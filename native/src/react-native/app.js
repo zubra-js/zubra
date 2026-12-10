@@ -2,7 +2,7 @@
 // comes, an error with a retry, Android's back button going back through the pages, and the
 // screen's size and color scheme kept in step with the stylesheets' media queries.
 import React from 'react';
-import { View, Text, Pressable, BackHandler, Linking, StatusBar, StyleSheet, useWindowDimensions, useColorScheme } from 'react-native';
+import { View, Text, Pressable, BackHandler, Linking, StatusBar, AccessibilityInfo, StyleSheet, useWindowDimensions, useColorScheme } from 'react-native';
 import { DocumentView } from './render.js';
 
 const h = React.createElement;
@@ -11,14 +11,15 @@ export function ZubraApp({ app, style, loading: Loading, error: ErrorScreen }) {
   const [state, setState] = React.useState(app.state);
   const { width, height } = useWindowDimensions();
   const scheme = useColorScheme();
+  const reducedMotion = useReducedMotion();
   React.useEffect(() => app.subscribe(setState), [app]);
   React.useEffect(() => { app.openExternal ??= openExternal; }, [app]);
   React.useEffect(() => {
     if (app.state.status === 'idle') app.start();
   }, [app]);
   React.useEffect(() => {
-    app.setMedia({ width, height, dark: scheme === 'dark' });
-  }, [app, width, height, scheme]);
+    app.setMedia({ width, height, dark: scheme === 'dark', reducedMotion });
+  }, [app, width, height, scheme, reducedMotion]);
   React.useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => app.back());
     return () => subscription.remove();
@@ -32,6 +33,18 @@ export function ZubraApp({ app, style, loading: Loading, error: ErrorScreen }) {
     state.status === 'loading' && !first ? h(View, { style: styles.bar }) : null,
     state.status === 'error' && app.document.body.firstChild ? h(Pressable, { style: styles.toast, onPress: () => app.reload() },
       h(Text, { style: styles.toastText }, `${message(state.error)} — tap to retry`)) : null);
+}
+
+/** Whether the phone is set to reduce motion (`prefers-reduced-motion: reduce`). */
+function useReducedMotion() {
+  const [reduced, setReduced] = React.useState(false);
+  React.useEffect(() => {
+    if (!AccessibilityInfo?.isReduceMotionEnabled) return undefined;
+    AccessibilityInfo.isReduceMotionEnabled().then(setReduced, () => {});
+    const subscription = AccessibilityInfo.addEventListener?.('reduceMotionChanged', setReduced);
+    return () => subscription?.remove?.();
+  }, []);
+  return reduced;
 }
 
 function message(error) {

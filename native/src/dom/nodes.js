@@ -926,7 +926,16 @@ export class Element extends Node {
   hasPointerCapture() { return false; }
   requestFullscreen() { return Promise.reject(new Error('fullscreen is not available')); }
   animate(keyframes, options) { return new Animation(this, keyframes, options); }
-  getAnimations() { return []; }
+  /** The element's running animations (and its subtree's): styles are brought up to date first, so a transition a class change starts is here. */
+  getAnimations({ subtree = false } = {}) {
+    this.ownerDocument?._flushStyles?.(this);
+    const out = [...(this._animations ?? [])].filter((animation) => animation.playState !== 'idle');
+    if (subtree) {
+      for (const child of this.childNodes) if (child.nodeType === 1) out.push(...child.getAnimations({ subtree: true }));
+      if (this._shadowRoot) for (const child of this._shadowRoot.childNodes) if (child.nodeType === 1) out.push(...child.getAnimations({ subtree: true }));
+    }
+    return out;
+  }
   checkVisibility() { return this.isConnected && !this.closest('[hidden]'); }
   computedStyleMap() { return new Map(); }
 }
@@ -942,34 +951,197 @@ function insertAdjacent(element, where, node) {
 }
 
 /** Element.animate(): no animation engine draws it; it finishes at once, so `finished` resolves. */
+// Animations keep time here; style/motion.js samples their keyframes when the target is drawn.
+const clock = () => globalThis.performance?.now?.() ?? Date.now();
+const runningAnimations = new Set();
+let frameQueued = false;
+function queueFrame() {
+  if (frameQueued) return;
+  frameQueued = true;
+  const next = globalThis.requestAnimationFrame ?? ((callback) => setTimeout(callback, 16));
+  next(() => {
+    frameQueued = false;
+    const now = clock();
+    for (const animation of [...runningAnimations]) animation._tick(now);
+    if (runningAnimations.size) queueFrame();
+  });
+}
+
+// style/motion.js's keyframe reader and easing functions, set when it loads.
+let normalize = null;
+let easingOf = null;
+export function setMotion(motion) { ({ normalize, easing: easingOf } = motion); }
+
+function abortError() {
+  const error = new Error('The animation was cancelled.');
+  error.name = 'AbortError';
+  return error;
+}
+
+/** The Web Animations API's Animation, timed by the clock and drawn by the renderer. */
 export class Animation extends EventTarget {
-  constructor(effectTarget, keyframes, options) {
+  constructor(target, keyframes, options) {
     super();
-    this.effect = { target: effectTarget, getKeyframes: () => (Array.isArray(keyframes) ? keyframes : []), getComputedTiming: () => ({ progress: 1 }) };
-    this.playState = 'finished';
-    this.currentTime = typeof options === 'number' ? options : options?.duration ?? 0;
+    const timing = typeof options === 'number' ? { duration: options } : { ...(options ?? {}) };
+    this._timing = {
+      duration: Math.max(0, Number(timing.duration) || 0),
+      delay: Number(timing.delay) || 0,
+      endDelay: Number(timing.endDelay) || 0,
+      iterations: timing.iterations === undefined ? 1 : Number(timing.iterations),
+      direction: timing.direction ?? 'normal',
+      easing: timing.easing ?? 'linear',
+      fill: timing.fill ?? 'auto',
+    };
+    this._composite = timing.composite ?? 'replace';
+    this._frames = normalize ? normalize(keyframes) : [];
+    this._ease = this._timing.easing !== 'linear' && easingOf ? easingOf(this._timing.easing) : null;
+    this._target = target;
+    this.id = timing.id ?? '';
     this.playbackRate = 1;
     this.pending = false;
-    this.id = options?.id ?? '';
-    this.ready = Promise.resolve(this);
-    this.finished = Promise.resolve(this);
     this.onfinish = null;
     this.oncancel = null;
-    queueMicrotask(() => {
-      const event = new Event('finish');
-      this.onfinish?.(event);
-      this.dispatchEvent(event);
-    });
+    const timingOf = () => this._timing;
+    this.effect = {
+      target,
+      getKeyframes: () => this._frames.map((frame) => ({ offset: frame.offset, easing: frame.easing ?? 'linear', ...Object.fromEntries(frame.values) })),
+      getTiming: () => ({ ...timingOf() }),
+      getComputedTiming: () => {
+        const t = timingOf();
+        const active = t.duration * t.iterations;
+        return { ...t, activeDuration: active, endTime: Math.max(0, t.delay + active + t.endDelay), localTime: this.currentTime, progress: this._progress() };
+      },
+      updateTiming: (changes) => { Object.assign(this._timing, changes); this._redraw(); },
+    };
+    this._newFinished();
+    this.ready = Promise.resolve(this);
+    this._start = clock();
+    this._held = null;
+    this.playState = 'running';
+    (target._animations ??= []).push(this);
+    runningAnimations.add(this);
+    queueFrame();
+    this._redraw();
   }
-  play() {}
-  pause() {}
-  finish() {}
-  reverse() {}
-  updatePlaybackRate(rate) { this.playbackRate = rate; }
+
+  _newFinished() {
+    this.finished = new Promise((resolve, reject) => { this._resolve = resolve; this._reject = reject; });
+    this.finished.catch(() => {}); // a cancelled animation's rejection is for those who wait on it
+  }
+
+  get currentTime() {
+    if (this.playState === 'idle') return null;
+    return this._held ?? (clock() - this._start) * this.playbackRate;
+  }
+  set currentTime(value) {
+    if (this._held !== null) this._held = value;
+    else this._start = clock() - value / this.playbackRate;
+    this._redraw();
+  }
+  get startTime() { return this._held === null ? this._start : null; }
+
+  get _endTime() {
+    const t = this._timing;
+    return Math.max(0, t.delay + t.duration * t.iterations + t.endDelay);
+  }
+
+  /** How far through its keyframes the animation is now (0 to 1, eased), or null when it shows nothing. */
+  _progress() {
+    if (this.playState === 'idle') return null;
+    const t = this._timing;
+    const fill = t.fill === 'auto' ? 'none' : t.fill;
+    const local = this.currentTime - t.delay;
+    const active = t.duration * t.iterations;
+    let overall;
+    if (local < 0) {
+      if (fill !== 'backwards' && fill !== 'both') return null;
+      overall = 0;
+    } else if (local >= active) {
+      if (fill !== 'forwards' && fill !== 'both') return null;
+      overall = t.iterations;
+    } else overall = t.duration ? local / t.duration : t.iterations;
+    let iteration = Math.floor(overall);
+    let within = overall - iteration;
+    if (within === 0 && overall > 0 && overall >= t.iterations) { within = 1; iteration -= 1; }
+    const reversed = t.direction === 'reverse' || (t.direction === 'alternate' && iteration % 2 === 1) || (t.direction === 'alternate-reverse' && iteration % 2 === 0);
+    if (reversed) within = 1 - within;
+    return this._ease ? this._ease(within) : within;
+  }
+
+  _tick(now) {
+    if (this._held !== null) return;
+    // Taken out of the page: a CSS animation or transition ends (as display: none ends it on the
+    // web), and so does one that would otherwise run for ever.
+    if (!this._target.isConnected && (this.animationName || this.transitionProperty || this._endTime === Infinity)) {
+      this.cancel();
+      return;
+    }
+    this._redraw();
+    const time = (now - this._start) * this.playbackRate;
+    if (this.playbackRate >= 0 ? time >= this._endTime : time <= 0) this._finishNow();
+  }
+
+  _finishNow() {
+    runningAnimations.delete(this);
+    this.playState = 'finished';
+    this._held = this.playbackRate >= 0 ? this._endTime : 0;
+    const fill = this._timing.fill;
+    if (fill !== 'forwards' && fill !== 'both') this._detach();
+    this._redraw();
+    this._resolve(this);
+    const event = new Event('finish');
+    this.onfinish?.(event);
+    this.dispatchEvent(event);
+  }
+
+  _detach() {
+    const list = this._target._animations;
+    if (list) {
+      const at = list.indexOf(this);
+      if (at !== -1) list.splice(at, 1);
+    }
+  }
+
+  _redraw() { changed(this._target); }
+
+  play() {
+    if (this.playState === 'finished') { this._held = null; this._start = clock(); this._newFinished(); if (!this._target._animations?.includes(this)) (this._target._animations ??= []).push(this); }
+    else if (this._held !== null) { this._start = clock() - this._held / this.playbackRate; this._held = null; }
+    this.playState = 'running';
+    runningAnimations.add(this);
+    queueFrame();
+  }
+  pause() {
+    if (this.playState !== 'running') return;
+    this._held = this.currentTime;
+    this.playState = 'paused';
+    runningAnimations.delete(this);
+  }
+  finish() { if (this.playState !== 'idle') this._finishNow(); }
+  reverse() {
+    const at = this.currentTime ?? 0;
+    this.playbackRate = -this.playbackRate;
+    this._held = null;
+    this._start = clock() - at / this.playbackRate;
+    this.playState = 'running';
+    runningAnimations.add(this);
+    queueFrame();
+  }
+  updatePlaybackRate(rate) {
+    const at = this.currentTime ?? 0;
+    this.playbackRate = rate;
+    if (this._held === null) this._start = clock() - at / rate;
+  }
   persist() {}
   commitStyles() {}
   cancel() {
+    if (this.playState === 'idle') return;
+    runningAnimations.delete(this);
+    this._detach();
     this.playState = 'idle';
+    this._redraw();
+    this._reject(abortError());
+    this._newFinished();
     const event = new Event('cancel');
     this.oncancel?.(event);
     this.dispatchEvent(event);

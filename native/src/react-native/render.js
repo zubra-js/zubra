@@ -14,6 +14,7 @@ import { watch, watchAttributes, touch, setFocus } from '../dom/nodes.js';
 import { InputEvent, Event, KeyboardEvent } from '../dom/events.js';
 import { viewStyle, textStyle, textLayout, gridColumns, displayOf } from '../style/native.js';
 import { renderSvg, svgImage } from './svg.js';
+import { styleOf, animatedStyle } from '../style/motion.js';
 import { PickerInput, isPickerType } from './pickers.js';
 
 const h = React.createElement;
@@ -31,12 +32,7 @@ const keyOf = (node) => {
 
 /** A node's computed style, recomputed only when it, its parent's style or the sheets change. */
 function computedOf(engine, element, parent) {
-  const cache = element._computed;
-  const version = element._styleVersion ?? 0;
-  if (cache && cache.parent === parent && cache.version === version && cache.epoch === engine.epoch) return cache.value;
-  const value = engine.compute(element, parent);
-  element._computed = { parent, version, epoch: engine.epoch, value };
-  return value;
+  return styleOf(engine, element, parent);
 }
 
 /**
@@ -293,7 +289,7 @@ const InlineText = React.memo(function InlineText({ node, parentComputed }) {
       if (child.localName === 'br') { pieces.push('\n'); continue; }
       const c = computedOf(engine, child, computed);
       if (displayOf(c) === 'none') continue;
-      pieces.push(h(InlineText, { key: keyOf(child), node: child, parentComputed: computed }));
+      pieces.push(h(InlineText, { key: keyOf(child), node: child, parentComputed: computed.forChildren ?? computed }));
     }
   }
   const after = pseudoOf(engine, node, computed, 'after');
@@ -341,7 +337,7 @@ function renderContent(element, computed, engine, viewStyleOfParent) {
       const parts = line.map((item) => (item.kind === 'run'
         ? (isBlankRun(item) ? null : renderRun(item, computed, engine, `run-${keyOf(item.nodes[0].node)}`))
         : item.kind === 'pseudo' ? h(PseudoView, { key: `${keyOf(item.pseudo.element)}-${item.pseudo.which}`, pseudo: item.pseudo, flexItem: false })
-        : h(NodeView, { key: keyOf(item.node), node: item.node, parentComputed: computed })));
+        : h(NodeView, { key: keyOf(item.node), node: item.node, parentComputed: computed.forChildren ?? computed })));
       const first = line[0];
       const lineKey = first.kind === 'run' ? keyOf(first.nodes[0].node) : first.kind === 'pseudo' ? `${keyOf(first.pseudo.element)}-${first.pseudo.which}` : keyOf(first.node);
       out.push(h(View, { key: `line-${lineKey}`, style: styles.line }, ...parts.filter(Boolean)));
@@ -358,7 +354,7 @@ function renderContent(element, computed, engine, viewStyleOfParent) {
     if (!isFlex && !isGrid && item.inline) { line.push(item); continue; }
     flushLine();
     if (item.kind === 'pseudo') { out.push(h(PseudoView, { key: `${keyOf(item.pseudo.element)}-${item.pseudo.which}`, pseudo: item.pseudo, flexItem: isFlex || isGrid })); continue; }
-    out.push(h(NodeView, { key: keyOf(item.node), node: item.node, parentComputed: computed }));
+    out.push(h(NodeView, { key: keyOf(item.node), node: item.node, parentComputed: computed.forChildren ?? computed }));
   }
   flushLine();
   const rendered = out.filter(Boolean);
@@ -486,7 +482,8 @@ export const NodeView = React.memo(function NodeView({ node, parentComputed, inF
   const { engine } = context;
   useNode(node);
   node._renders = (node._renders ?? 0) + 1; // how often it drew: the tests' measure of fine-grained updates
-  const computed = computedOf(engine, node, parentComputed);
+  // Its running animations and transitions over its style: a frame redraws this element only.
+  const computed = animatedStyle(computedOf(engine, node, parentComputed), node);
   const fixed = computed.values.get('position') === 'fixed';
   // A fixed element is drawn in the document's top layer, against the screen, not in the page.
   const entry = fixed && !inFixedLayer ? context.fixed.hold(node, parentComputed) : null;

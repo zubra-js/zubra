@@ -15,9 +15,9 @@ export function parseStylesheet(css, origin = 0) {
   const text = stripComments(css);
   const layers = [];
   const rules = [];
-  const state = { order: 0, anonymous: 0 };
+  const state = { order: 0, anonymous: 0, keyframes: new Map() };
   parseBlock(text, { layer: null, scope: null, media: [], supports: true, parents: null }, layers, rules, state, origin);
-  return { rules, layers };
+  return { rules, layers, keyframes: state.keyframes };
 }
 
 function stripComments(css) {
@@ -136,8 +136,26 @@ function parseBlock(text, context, layers, rules, state, origin) {
         parseBlock(body, { ...context, containers: [...(context.containers ?? []), { name: named, query: condition.trim() }] }, layers, rules, state, origin);
         continue;
       }
-      if (name === 'starting-style') continue;
-      // @keyframes, @font-face, @property, @container, @page …: nothing a phone applies.
+      if (name === 'starting-style') {
+        // Where a transition starts from when the element is first styled.
+        parseBlock(body, { ...context, starting: true }, layers, rules, state, origin);
+        continue;
+      }
+      if (name === 'keyframes' || name === '-webkit-keyframes') {
+        const frames = [];
+        for (const frame of statements(body)) {
+          if (frame.body === null) continue;
+          const declarations = parseDeclarations(frame.body);
+          for (const selector of frame.prelude.split(',').map((part) => part.trim().toLowerCase())) {
+            const offset = selector === 'from' ? 0 : selector === 'to' ? 1 : /^[\d.]+%$/.test(selector) ? parseFloat(selector) / 100 : null;
+            if (offset !== null) frames.push({ offset, declarations });
+          }
+        }
+        frames.sort((a, b) => a.offset - b.offset);
+        state.keyframes.set(rest.replace(/^["']|["']$/g, ''), frames);
+        continue;
+      }
+      // @font-face, @property, @page …: nothing a phone applies.
       continue;
     }
     if (body === null) continue;
@@ -172,6 +190,7 @@ function addRule(prelude, body, context, layers, rules, state, origin) {
       rules.push({
         selector, text: selectorText, declarations, layer: context.layer, scope: context.scope,
         media: context.media, supports: context.supports, containers: context.containers ?? null, order: state.order++, origin,
+        ...(context.starting ? { starting: true } : {}),
       });
     }
   }

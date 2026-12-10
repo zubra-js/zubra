@@ -32,3 +32,8 @@ export const Linking = { opened: [], openURL(url) { this.opened.push(url); retur
 export const Appearance = { getColorScheme: () => 'light' };
 export const I18nManager = { isRTL: false };
 export default { View, Text, TextInput, Pressable, Image, ScrollView, Modal, StyleSheet, Platform, Dimensions };
+
+export const AccessibilityInfo = {
+  isReduceMotionEnabled: () => Promise.resolve(globalThis.__reduceMotion ?? false),
+  addEventListener: () => ({ remove() {} }),
+};
