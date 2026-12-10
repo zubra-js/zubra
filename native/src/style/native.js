@@ -81,7 +81,8 @@ export function viewStyle(computed, engine, { flexItem = false, holdsBlocks = fa
   // The web's flex items shrink unless told not to (React Native's don't): long text wraps
   // instead of pushing its neighbours out of the row.
   const shrink = v.get('flex-shrink');
-  style.flexShrink = shrink !== undefined && !Number.isNaN(Number(shrink)) ? Number(shrink) : 1;
+  // In block flow nothing shrinks: a block taller than its container overflows it.
+  style.flexShrink = shrink !== undefined && !Number.isNaN(Number(shrink)) ? Number(shrink) : flexItem ? 1 : 0;
   const basis = v.get('flex-basis');
   if (basis !== undefined && basis !== 'auto' && basis !== 'content') {
     const b = px(basis, context);

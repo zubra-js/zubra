@@ -72,6 +72,11 @@ const INTERACTIVE = new Set(['button', 'input', 'select', 'textarea', 'img', 'sv
 function shownChildren(element) {
   if (element._shadowRoot) return element._shadowRoot.childNodes;
   if (element.localName === 'template') return [];
+  // A closed <details> shows its summary alone, whatever its content's display says.
+  if (element.localName === 'details' && !element.hasAttribute('open')) {
+    const summary = element.childNodes.find((n) => n.localName === 'summary');
+    return summary ? [summary] : [];
+  }
   return element.childNodes;
 }
 
@@ -84,12 +89,6 @@ function slotted(slot) {
   return assigned.some((n) => n.nodeType === 1 || n.data.trim()) ? assigned : slot.childNodes;
 }
 
-const hasBox = (style) =>
-  style.paddingTop || style.paddingLeft || style.paddingRight || style.paddingBottom ||
-  style.borderTopWidth || style.borderLeftWidth || style.borderRightWidth || style.borderBottomWidth ||
-  style.borderTopLeftRadius || style.width !== undefined || style.height !== undefined || style.position === 'absolute' ||
-  style.marginTop || style.marginBottom;
-
 /**
  * Whether an element is inline text: an inline element with no box of its own whose content is
  * text and more inline text. Those become nested <Text>; everything else is a view.
@@ -99,8 +98,11 @@ function isTextual(engine, element, computed) {
   let value = false;
   const display = displayOf(computed);
   if (display === 'inline' && !INTERACTIVE.has(element.localName) && !element._shadowRoot && !element.localName.includes('-')) {
+    // An inline element flows with the text around it whatever its padding or border (on the
+    // web those don't break the line): it stays text unless it's taken out of the flow, sized,
+    // or visually hidden.
     const style = viewStyle(computed, engine);
-    if (!hasBox(style)) {
+    if (style.position !== 'absolute' && style.width === undefined && style.height === undefined && style.opacity !== 0) {
       value = element.childNodes.every((child) => {
         if (child.nodeType === 3 || child.nodeType === 8 || child.nodeType === 7) return true;
         if (child.nodeType !== 1) return true;
@@ -226,8 +228,9 @@ const InlineText = React.memo(function InlineText({ node, parentComputed }) {
     }
   }
   const pressable = node.localName === 'a' || node.localName === 'label' || node._listeners?.get('click')?.length;
+  const background = viewStyle(computed, engine).backgroundColor;
   return h(Text, {
-    style: textStyle(computed, engine),
+    style: background ? { ...textStyle(computed, engine), backgroundColor: background } : textStyle(computed, engine),
     onPress: pressable ? () => node.click() : undefined,
     accessibilityRole: node.localName === 'a' ? 'link' : undefined,
     accessibilityLabel: node.getAttribute('aria-label') ?? undefined,

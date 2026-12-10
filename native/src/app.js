@@ -83,7 +83,14 @@ export function createApp(options = {}) {
     const sheets = [];
     for (const node of head ? head.querySelectorAll('style, link') : []) {
       if (node.localName === 'style') sheets.push(Promise.resolve(node.textContent));
-      else if (/\bstylesheet\b/i.test(node.getAttribute('rel') ?? '') && node.getAttribute('href') && !/print/.test(node.getAttribute('media') ?? '')) {
+      else if (/\bstylesheet\b/i.test(node.getAttribute('rel') ?? '') && node.getAttribute('href') && !node.hasAttribute('disabled')) {
+        // A stylesheet for other media (print, the dark scheme on a light screen) is kept as
+        // an @media block, so it applies when the screen matches.
+        const media = node.getAttribute('media');
+        if (media && media !== 'all' && media !== 'screen') {
+          sheets.push(stylesheet(new URL(node.getAttribute('href'), url).href).then((text) => `@media ${media} {\n${text}\n}`));
+          continue;
+        }
         sheets.push(stylesheet(new URL(node.getAttribute('href'), url).href));
       }
     }
