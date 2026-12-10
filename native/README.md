@@ -41,7 +41,8 @@ module.exports = withZubra(getDefaultConfig(__dirname));
 - **A style engine** (`@zubra/native/style`) cascades the page's stylesheets and the components' (`@layer`, `@scope`, specificity, `!important`, custom properties, inheritance, media queries against the screen) and converts the result to React Native styles. Colors in any syntax (`oklch()`, `color-mix()` …) come out as `rgb()`; `display: flex` lays out in a row and everything else stacks, as on the web; grids are drawn as rows of their columns.
 - **A renderer** draws each DOM node with one React component that watches that node, so a signal that changes one text draws that text again and nothing around it. Runs of inline content become one `<Text>`; inputs become `TextInput`, selects a picker, buttons and links `Pressable`, `<dialog>` a `Modal`, `<svg>` react-native-svg (an optional peer; Expo Go has it). `::before` and `::after` are drawn, their text in the line and a CSS mask icon as a tinted SVG (or a tinted image for a PNG); gradients are React Native's own; `grid-template-areas` places items in their areas; `position: fixed` elements sit in a layer over the page, and `position: sticky` ones move with the scroll on the native driver; container queries match the container's measured width. Date, time, color, range and file inputs open the phone's pickers (`@react-native-community/datetimepicker`, `expo-document-picker` and `expo-image-picker`, optional peers).
 - **Motion**: `element.animate()` keeps time on the frame clock and its keyframes are laid over the element's style each frame, so the runtime's `animate` directive, `leave()` and `glide()` run as written. A style change starts the transitions its `transition` asks for (from `@starting-style` for an entering element), and `@keyframes` run as CSS animations. The phone's reduce-motion setting is `prefers-reduced-motion: reduce`. A tap is `element.click()` and typing sets `.value` and fires `input`, so components' listeners and forms work as written.
-- **The app** (`createApp`) asks the server for each page (`Accept: text/html`, `X-Zubra-Client: native`), puts its stylesheets and body into the document, and the components hydrate. Links fetch the next page; forms post (url-encoded, or multipart for `enctype="multipart/form-data"`, with the page's `Origin` as a browser sends) and show the page the server redirects to. Android's back button goes back through the pages.
+- **The app** (`createApp`) asks the server for each page (`Accept: text/html`, `X-Zubra-Client: native`), puts its stylesheets and body into the document, and the components hydrate. Links fetch the next page; forms post (url-encoded, or multipart for `enctype="multipart/form-data"`, files streamed from the phone, with the page's `Origin` as a browser sends) and show the page the server redirects to. Android's back button goes back through the pages.
+- **Scrolling and the keyboard**: a new page opens at its top, or at the element its address names; Back returns to where the page was; `scrollTo()`, `scrollIntoView()` and `scrollY` work. The keyboard takes its height off the page and the field being typed in is kept above it. A form with a field that's wrong goes to the field and says why.
 - **Scripts from the server never run**: the app's code is its bundle. JSON data scripts stay for the components that read them, and `scripts` maps a page script's `src` to a bundled stand-in.
 - **Metro** compiles `.zb` files with `@zubra/compiler` (`--emit js`, the same module a browser gets) through `withZubra`.
 
@@ -70,7 +71,7 @@ The app on screen: the page, a bar while the next one loads, an error with a ret
 
 ### `withZubra(config)`
 
-Compiles `.zb` files and pins `react`, `react-native`, `expo` and `@zubra/runtime` to the app's own copies (a linked package or a components folder beside the app would otherwise bring a second React into the bundle).
+Compiles `.zb` files and pins `react`, `react-native`, `expo` and `@zubra/runtime` to the app's own copies (a linked package or a components folder beside the app would otherwise bring a second React into the bundle), and the native libraries it can use to the app's. It watches a linked `@zubra/native` for changes.
 
 ## Previews
 
@@ -78,8 +79,8 @@ Compiles `.zb` files and pins `react`, `react-native`, `expo` and `@zubra/runtim
 
 ## What doesn't work yet
 
-- Not yet seen on a phone or emulator: the tests run the apps' real Android bundles with the native side stubbed (`examples/native/app`, `npm run test:bundle`), and everything else in Node.
-- `:hover`, `grid-template-rows` and areas over several rows (an area is drawn in its first row), `position: sticky` with `bottom`, and transforms in `%` or `em`.
+- Seen on an Android emulator (Potomac HQ, in Expo Go), not yet on a phone in the hand or on iOS, where the page doesn't yet keep clear of the notch unless the app has `react-native-safe-area-context`. The tests run in Node, the apps' real Android bundles included (`examples/native/app`, `npm run test:bundle`), with the native side stubbed.
+- `:focus-within` when the focus moves (an element's own `:focus` does follow), `:hover`, `grid-template-rows` and areas over several rows (an area is drawn in its first row), `position: sticky` with `bottom`, and transforms in `%` or `em`.
 - An animation's `commitStyles()`, and transitions of `display` (`allow-discrete`).
 - Web Push, service workers, iframes, `<video>` and `<canvas>`.
 - `@zubra/sync` over a live socket (polling instead) and WebRTC presence: untested on a phone.
