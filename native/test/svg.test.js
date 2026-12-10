@@ -44,3 +44,21 @@ test('inline SVG is drawn with react-native-svg: sized by CSS, attributes or vie
   assert.equal(square.findByType('Path').props.fill, 'rgb(255, 0, 0)', 'author CSS beats the presentation attribute');
   renderer.unmount();
 });
+
+test('a mask image fetched through another realm’s promise still draws once loaded', async () => {
+  const { svgImage } = await import('../src/react-native/svg.js');
+  const realFetch = globalThis.fetch;
+  const vm = await import('node:vm');
+  const OtherPromise = vm.runInNewContext('Promise');
+  globalThis.fetch = () => OtherPromise.resolve({ ok: true, text: () => OtherPromise.resolve('<svg viewBox="0 0 1 1"><path d="M0 0"/></svg>') });
+  try {
+    let ready = 0;
+    assert.equal(svgImage('https://icons.example/other-realm.svg', document, () => ready++), null, 'loading');
+    assert.equal(svgImage('https://icons.example/other-realm.svg', document), null, 'still loading: not the pending promise');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(ready, 1);
+    assert.equal(svgImage('https://icons.example/other-realm.svg', document).localName, 'svg');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

@@ -161,22 +161,24 @@ const images = new Map(); // url → parsed <svg> element, or a promise of it, o
  */
 export function svgImage(url, document, ready) {
   const found = images.get(url);
-  if (found && !(found instanceof Promise)) return found;
+  // (Pending is any thenable: a fetch polyfill's promise needn't be this realm's Promise.)
+  const pending = typeof found?.then === 'function';
+  if (found && !pending) return found;
   if (found === null) return null;
   if (/^data:/.test(url)) {
     images.set(url, parseSvg(decodeDataURL(url), document));
     return images.get(url);
   }
   if (!found) {
-    const pending = globalThis.fetch(url, { headers: { Accept: 'image/svg+xml' } })
+    const loading = Promise.resolve(globalThis.fetch(url, { headers: { Accept: 'image/svg+xml' } })
       .then((r) => (r.ok ? r.text() : ''))
       .then((text) => {
         const svg = parseSvg(text, document);
         images.set(url, svg);
         return svg;
-      }, () => { images.set(url, null); return null; });
-    images.set(url, pending);
-    pending.then(() => ready?.());
+      }, () => { images.set(url, null); return null; }));
+    images.set(url, loading);
+    loading.then(() => ready?.());
   } else found.then(() => ready?.());
   return null;
 }
