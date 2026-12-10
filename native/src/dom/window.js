@@ -275,6 +275,16 @@ export function install({ url = 'http://localhost/', target = globalThis } = {})
     };
     return list;
   });
+  // A new window is the phone's browser; there's no window to close (the app is the page).
+  define('open', (href) => {
+    if (href) document._navigate?.(new URL(href, window.location.href).href, { target: '_blank' });
+    return null;
+  });
+  define('close', () => {});
+  define('print', () => {});
+  define('alert', (message) => window.__zubraAlert?.(String(message ?? '')));
+  define('confirm', () => true);
+  define('prompt', () => null);
   define('scrollTo', () => {});
   define('scrollBy', () => {});
   define('scrollX', 0);

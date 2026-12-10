@@ -113,3 +113,30 @@ test('each child of a flex container is an item of its own; a block keeps a line
   assert.ok(all.includes('a') && all.includes('b') && !all.includes('a b'), 'flex row items apart');
   renderer.unmount();
 });
+
+const list = await component(`
+<script>
+  let items = ["a", "b"]
+</script>
+<item-list>
+  <ul>
+    <zb-each items={items} as="item" key={item}><li>{item}</li></zb-each>
+  </ul>
+  <button onclick={() => items.push("c")}>More</button>
+</item-list>
+`);
+
+test('a row added to a list draws the row; the rows already there do not draw again', async () => {
+  const element = mount(list.tag);
+  await settle();
+  const engine = new StyleEngine(document);
+  let renderer;
+  await act(async () => { renderer = TestRenderer.create(React.createElement(DocumentView, { document, engine })); });
+  const [a, b] = element.querySelectorAll('li');
+  const before = [a._renders, b._renders];
+  await act(async () => { renderer.root.findAll((n) => n.type === 'Pressable')[0].props.onPress(); await settle(); });
+  assert.equal(element.querySelectorAll('li').length, 3);
+  assert.deepEqual([a._renders, b._renders], before);
+  assert.ok(renderer.root.findAll((n) => n.type === 'Text').map(textOf).includes('c'));
+  renderer.unmount();
+});

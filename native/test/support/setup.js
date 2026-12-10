@@ -2,7 +2,7 @@
 // components compiled by the checkout's compiler.
 import { install } from '../../src/dom/index.js';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,7 +10,8 @@ import { fileURLToPath } from 'node:url';
 export const window = install({ url: 'https://hq.example/' });
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const here = dirname(fileURLToPath(import.meta.url));
-const compiler = process.env.ZUBRA_COMPILER ?? join(here, '../../../target/release/zubra');
+const built = ['release', 'debug'].map((profile) => join(here, `../../../target/${profile}/zubra`));
+const compiler = process.env.ZUBRA_COMPILER ?? built.find((path) => existsSync(path)) ?? built[0];
 const out = mkdtempSync(join(tmpdir(), 'zubra-native-'));
 let n = 0;
 
