@@ -4,6 +4,7 @@
 'use strict';
 
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 
 let upstream = null;
 function upstreamTransformer() {
@@ -20,8 +21,9 @@ function upstreamTransformer() {
 
 let compiler = null;
 async function zubraCompiler() {
-  // @zubra/compiler is an ES module: loaded once per worker.
-  compiler ??= await import(require.resolve('@zubra/compiler', { paths: [process.cwd(), __dirname] }));
+  // @zubra/compiler is an ES module: loaded once per worker. import() takes a URL: a bare Windows
+  // path (E:\\…) would read as a URL with the scheme "e:".
+  compiler ??= await import(pathToFileURL(require.resolve('@zubra/compiler', { paths: [process.cwd(), __dirname] })).href);
   return compiler;
 }
 

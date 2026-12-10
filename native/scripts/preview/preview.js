@@ -4,6 +4,7 @@
 // drawn by the renderer through react-native-web, and written as an HTML page at a phone's width
 // (open it in a browser, or screenshot it). A path `!module.js` runs that module's default
 // export with the app first (to sign in, say).
+import { pathToFileURL } from 'node:url';
 import '../../src/dom/window.js';
 import { install } from '../../src/dom/index.js';
 import { readdirSync, statSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
@@ -40,7 +41,7 @@ for (const file of files) {
   writeFileSync(dest, js);
 }
 writeFileSync(join(build, 'package.json'), '{"type":"module"}');
-for (const file of files) await import(join(build, relative(resolve(componentsDir), file).replace(/\.zb$/, '.js')));
+for (const file of files) await import(pathToFileURL(join(build, relative(resolve(componentsDir), file).replace(/\.zb$/, '.js'))).href);
 
 // Cookies, as the phone keeps them (Node's fetch doesn't), and redirects followed by hand so a
 // cookie set on one is kept.
@@ -70,7 +71,7 @@ async function phoneFetch(url, init = {}) {
 const app = createApp({ server, fetch: phoneFetch });
 let n = 0;
 for (const path of paths) {
-  if (path.startsWith('!')) { await (await import(resolve(path.slice(1)))).default(app); continue; }
+  if (path.startsWith('!')) { await (await import(pathToFileURL(resolve(path.slice(1))).href)).default(app); continue; }
   await app.navigate(path);
   await new Promise((r) => setTimeout(r, 80));
   AppRegistry.registerComponent('page', () => () => React.createElement(DocumentView, { document: app.document, engine: app.engine }));
