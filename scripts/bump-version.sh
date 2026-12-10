@@ -43,7 +43,7 @@ case "$v" in
   *-*) range="^$v" ;;
   *) range="^$(echo "$v" | sed -E 's/^([0-9]+\.[0-9]+)\..*/\1.0/')" ;;
 esac
-for f in plugin/package.json plugin/package-lock.json server/package.json server/package-lock.json actions/package.json actions/package-lock.json sync/package.json sync/package-lock.json router/package.json router/package-lock.json native/package.json; do
+for f in plugin/package.json plugin/package-lock.json server/package.json server/package-lock.json actions/package.json actions/package-lock.json sync/package.json sync/package-lock.json router/package.json router/package-lock.json native/package.json native/package-lock.json; do
   sed -i -E "s#(\"@zubra/(compiler|runtime|server)\": \")\^$V\"#\1$range\"#g" "$f"
 done
 # The compiler asks, where a runtime is installed at all, for one no older than itself: a module
