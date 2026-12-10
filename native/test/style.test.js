@@ -169,3 +169,44 @@ test('an element no rule gives `content` has no ::before to work out', () => {
   assert.equal(engine.compute(document.querySelector('b'), null, { pseudo: 'before' }), null);
   assert.equal(engine.compute(document.querySelector('p'), null, { pseudo: 'before' }).values.get('content'), '"x"');
 });
+
+test(':empty is empty with only comments and processing instructions (hydration markers) in it', () => {
+  const css = 'td:empty { color: red; }';
+  document.body.innerHTML = '<p></p>';
+  const p = document.querySelector('p');
+  assert.ok(p.matches(':empty'));
+  p.append(document.createComment('x'), document.createProcessingInstruction('zb', '['));
+  assert.ok(p.matches(':empty'));
+  p.append(' ');
+  assert.ok(!p.matches(':empty'));
+  assert.ok(css);
+});
+
+test('env() is nothing to inset, or its fallback’s place', () => {
+  assert.equal(styled('p { padding-bottom: calc(4px + env(safe-area-inset-bottom)); }', '<p>a</p>', 'p').view.paddingBottom, 4);
+  assert.equal(styled('p { padding-bottom: env(safe-area-inset-bottom, 20px); }', '<p>a</p>', 'p').view.paddingBottom, 0);
+  assert.equal(styled('p { --b: env(keyboard-inset-height, max(1px, 2px)); padding-bottom: calc(var(--b) + 3px); }', '<p>a</p>', 'p').view.paddingBottom, 3);
+});
+
+test('text of a transparent color isn’t drawn in Android’s default one', () => {
+  const alpha = (css) => Number(/([\d.]+)\)$/.exec(styled(`p { color: ${css}; }`, '<p>a</p>', 'p').text.color)[1]);
+  assert.ok(alpha('transparent') > 0 && alpha('transparent') < 0.02);
+  assert.equal(styled('p { color: rgb(1 2 3 / 50%); }', '<p>a</p>', 'p').text.color, 'rgba(1, 2, 3, 0.5)');
+});
+
+test('a transform moves by a share of the element, or by its font size', () => {
+  assert.deepEqual(styled('p { transform: translateY(-70%) rotate(45deg); }', '<p>a</p>', 'p').view.transform, [{ translateY: '-70%' }, { rotate: '45deg' }]);
+  assert.equal(styled('p { font-size: 20px; transform: translateY(-0.5em); }', '<p>a</p>', 'p').view.transform, 'translateY(-10px)');
+});
+
+test('an outline is a ring outside the box', () => {
+  const view = styled('p { outline: 2px solid blue; outline-offset: 1px; }', '<p>a</p>', 'p').view;
+  assert.deepEqual([view.outlineWidth, view.outlineColor, view.outlineStyle, view.outlineOffset], [2, 'rgb(0, 0, 255)', 'solid', 1]);
+  assert.equal(styled('p { outline: none; }', '<p>a</p>', 'p').view.outlineWidth, undefined);
+});
+
+test('a flex container that wraps stretches its lines, unless it says otherwise', () => {
+  assert.equal(styled('p { display: flex; flex-wrap: wrap; }', '<p>a</p>', 'p').view.alignContent, 'stretch');
+  assert.equal(styled('p { display: flex; flex-wrap: wrap; align-content: center; }', '<p>a</p>', 'p').view.alignContent, 'center');
+  assert.equal(styled('p { display: flex; }', '<p>a</p>', 'p').view.alignContent, undefined);
+});

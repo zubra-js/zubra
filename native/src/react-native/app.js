@@ -2,10 +2,24 @@
 // comes, an error with a retry, Android's back button going back through the pages, and the
 // screen's size and color scheme kept in step with the stylesheets' media queries.
 import React from 'react';
-import { View, Text, Pressable, BackHandler, Linking, StatusBar, AccessibilityInfo, StyleSheet, useWindowDimensions, useColorScheme } from 'react-native';
+import { Dimensions, Platform, View, Text, Pressable, BackHandler, Linking, StatusBar, AccessibilityInfo, StyleSheet, useWindowDimensions, useColorScheme } from 'react-native';
 import { DocumentView } from './render.js';
 
 const h = React.createElement;
+
+let safeArea = null;
+try {
+  // An optional dependency: Metro bundles it when the app has it.
+  safeArea = require('react-native-safe-area-context').initialWindowMetrics?.insets ?? null;
+} catch { /* not installed */ }
+
+/** The room the phone's own bars take at the top and bottom of the screen: the page stays between them. */
+function bars(windowHeight) {
+  const top = StatusBar.currentHeight ?? safeArea?.top ?? 0;
+  // Without that library: what's left of Android's screen once the window and the top bar are taken off.
+  const bottom = safeArea ? safeArea.bottom : Platform.OS === 'android' ? Math.max(0, Dimensions.get('screen').height - windowHeight - top) : 0;
+  return { paddingTop: top, paddingBottom: bottom };
+}
 
 export function ZubraApp({ app, style, loading: Loading, error: ErrorScreen }) {
   const [state, setState] = React.useState(app.state);
@@ -24,13 +38,23 @@ export function ZubraApp({ app, style, loading: Loading, error: ErrorScreen }) {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => app.back());
     return () => subscription.remove();
   }, [app]);
+  // A word for the person (a field that's wrong), there for a few seconds.
+  const [notice, setNotice] = React.useState(null);
+  React.useEffect(() => {
+    if (!state.notice) return undefined;
+    setNotice(state.notice);
+    const timer = setTimeout(() => setNotice(null), 5000);
+    return () => clearTimeout(timer);
+  }, [state.notice]);
   const first = state.status === 'loading' && !state.url;
   if (state.status === 'error' && !app.document.body.firstChild) {
     return ErrorScreen ? h(ErrorScreen, { error: state.error, retry: app.reload }) : h(Failure, { error: state.error, retry: () => app.reload() });
   }
-  return h(View, { style: [styles.fill, { paddingTop: StatusBar.currentHeight ?? 0 }, style] },
-    first ? (Loading ? h(Loading) : h(View, { style: styles.center }, h(Text, { style: styles.muted }, 'Loading…'))) : h(DocumentView, { document: app.document, engine: app.engine }),
+  const clear = bars(height);
+  return h(View, { style: [styles.fill, style] },
+    first ? (Loading ? h(Loading) : h(View, { style: styles.center }, h(Text, { style: styles.muted }, 'Loading…'))) : h(DocumentView, { document: app.document, engine: app.engine, style: clear }),
     state.status === 'loading' && !first ? h(View, { style: styles.bar }) : null,
+    notice ? h(Pressable, { style: [styles.toast, { bottom: undefined, top: clear.paddingTop + 12 }], onPress: () => setNotice(null), accessibilityLiveRegion: 'assertive' }, h(Text, { style: styles.toastText }, notice.text)) : null,
     state.status === 'error' && app.document.body.firstChild ? h(Pressable, { style: styles.toast, onPress: () => app.reload() },
       h(Text, { style: styles.toastText }, `${message(state.error)} — tap to retry`)) : null);
 }

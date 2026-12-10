@@ -1,0 +1,392 @@
+// What running on an Android emulator showed, reproduced in Node: focus, the keyboard, scrolling,
+// margins, and the boxes pages are laid out in.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { settle } from './support/setup.js';
+import React from 'react';
+import TestRenderer, { act } from 'react-test-renderer';
+import * as ReactNative from 'react-native';
+import { DocumentView } from '../src/react-native/render.js';
+import { ZubraApp } from '../src/react-native/app.js';
+import { createApp } from '../src/app.js';
+import { StyleEngine } from '../src/style/index.js';
+import { useSvgLibrary } from '../src/react-native/svg.js';
+import svgLibrary from 'react-native-svg';
+
+const flat = (style) => [].concat(typeof style === 'function' ? style({ pressed: false }) : style).flat(Infinity).filter(Boolean).reduce((a, s) => ({ ...a, ...s }), {});
+const textOf = (instance) => (typeof instance === 'string' ? instance : (instance.children ?? []).map(textOf).join(''));
+
+async function draw(css, html) {
+  const sheet = document.createElement('style');
+  sheet.textContent = css;
+  document.head.replaceChildren(sheet);
+  document.body.innerHTML = html;
+  const engine = new StyleEngine(document);
+  let renderer;
+  await act(async () => { renderer = TestRenderer.create(React.createElement(DocumentView, { document, engine })); });
+  const all = (type) => renderer.root.findAll((n) => n.type === type);
+  return {
+    engine, renderer, all,
+    text: (t) => all('Text').filter((n) => textOf(n) === t).at(-1),
+    /** The style of the view drawn for `id`. */
+    style: (id) => flat(renderer.root.findAll((n) => typeof n.type === 'string' && n.props.testID === id)[0].props.style),
+    do: (fn) => act(async () => { await fn(); await settle(); }),
+  };
+}
+
+// ---- changes that must be drawn
+
+test('a change inside an element with no box of its own (display: contents) is drawn', async () => {
+  const page = await draw('x-bar { display: contents; }', '<div><x-bar><button>Go to</button></x-bar></div>');
+  assert.ok(page.text('Go to'));
+  await page.do(() => document.querySelector('button').remove());
+  assert.equal(page.text('Go to'), undefined);
+  await page.do(() => { document.querySelector('x-bar').innerHTML = '<x-in style="display: contents"><p>Back</p></x-in>'; });
+  await page.do(() => { document.querySelector('p').replaceWith('Nested'); });
+  assert.ok(page.text('Nested'), 'one inside another');
+  page.renderer.unmount();
+});
+
+test(':focus styles come and go with the focus', async () => {
+  const page = await draw('input { border: 1px solid red; } input:focus { border-color: blue; }', '<input id="a"><input id="b">');
+  const box = (id) => flat(page.all('TextInput').find((n) => n.props.testID === id).parent.parent.props.style).borderTopColor;
+  await page.do(() => document.getElementById('a').focus());
+  assert.deepEqual([box('a'), box('b')], ['rgb(0, 0, 255)', 'rgb(255, 0, 0)']);
+  await page.do(() => document.getElementById('b').focus());
+  assert.deepEqual([box('a'), box('b')], ['rgb(255, 0, 0)', 'rgb(0, 0, 255)']);
+  page.renderer.unmount();
+});
+
+// ---- fields
+
+test('moving from one field to the next leaves the next one focused', async () => {
+  const page = await draw('', '<input id="a"><input id="b">');
+  const field = (id) => page.all('TextInput').find((n) => n.props.testID === id);
+  await page.do(() => field('a').props.onFocus());
+  const calls = ReactNative.TextInput.calls;
+  calls.length = 0;
+  // As Android does it: the old field loses the focus, then the new one has it.
+  await page.do(() => field('a').props.onBlur());
+  await page.do(() => field('b').props.onFocus());
+  assert.deepEqual(calls.filter(([what]) => what === 'blur' || what === 'focus'), [], 'the phone moved it: it isn’t told to');
+  assert.equal(document.activeElement.id, 'b');
+  await page.do(() => document.getElementById('a').focus());
+  assert.deepEqual(calls.at(-1), ['focus', 'a'], 'a script’s focus does move the phone’s');
+  page.renderer.unmount();
+});
+
+test('a field’s box is drawn around it, its padding inside it', async () => {
+  const page = await draw('input { padding: 4px 12px; border: 1px solid red; box-shadow: 0 0 2px red; margin: 5px; }', '<input id="a">');
+  const input = page.all('TextInput')[0];
+  const inside = flat(input.props.style);
+  const box = flat(input.parent.parent.props.style);
+  assert.equal(inside.paddingLeft, 12);
+  assert.equal(inside.borderTopWidth, undefined);
+  assert.equal(inside.boxShadow, undefined);
+  assert.equal(box.paddingLeft, undefined);
+  assert.equal(box.borderTopWidth, 1);
+  assert.equal(box.marginTop, 5);
+  page.renderer.unmount();
+});
+
+test('inputmode picks the keyboard', async () => {
+  const page = await draw('', '<input id="a" inputmode="decimal"><input id="b" type="tel"><input id="c" inputmode="none">');
+  assert.deepEqual(page.all('TextInput').map((n) => n.props.keyboardType), ['decimal-pad', 'phone-pad', 'default']);
+  page.renderer.unmount();
+});
+
+test('a select draws its arrow unless the page draws one (appearance: none)', async () => {
+  const page = await draw('#b { appearance: none; }', '<select id="a"><option>One</option></select><select id="b"><option>Two</option></select>');
+  assert.equal(page.all('Text').filter((n) => textOf(n) === '▾').length, 1);
+  page.renderer.unmount();
+});
+
+test('a label isn’t announced as a button', async () => {
+  const page = await draw('label { display: block; }', '<label for="a">Name</label><input id="a">');
+  const label = page.all('Pressable').find((n) => textOf(n) === 'Name');
+  assert.equal(label.props.accessibilityRole, undefined);
+  page.renderer.unmount();
+});
+
+test('submitting a form with a field that’s wrong goes to the field and says why', async () => {
+  const page = await draw('', '<form action="/x"><label for="a">Name</label><input id="a" required><input id="b" required><button>Go</button></form>');
+  const said = [];
+  document._onInvalid = (control, message) => said.push([control.id, message]);
+  let sent = 0;
+  document.querySelector('form').addEventListener('submit', (event) => { sent++; event.preventDefault(); });
+  await page.do(() => document.querySelector('button').click());
+  assert.deepEqual(said, [['a', document.getElementById('a').validationMessage]]);
+  assert.ok(said[0][1]);
+  assert.equal(document.activeElement.id, 'a');
+  // One whose component says so itself is left to it.
+  document.getElementById('a').addEventListener('invalid', (event) => event.preventDefault());
+  await page.do(() => document.querySelector('button').click());
+  assert.equal(said.at(-1)[0], 'b');
+  document.getElementById('a').value = '1';
+  document.getElementById('b').value = '2';
+  await page.do(() => document.querySelector('button').click());
+  assert.equal(sent, 1);
+  document._onInvalid = null;
+  page.renderer.unmount();
+});
+
+// ---- scrolling and the keyboard
+
+const scrolls = () => ReactNative.Animated.ScrollView.calls.filter(([what]) => what === 'scrollTo').map(([, y]) => y);
+const scrolled = (page, y) => page.do(() => page.all('Animated.ScrollView')[0].props.onScroll({ nativeEvent: { contentOffset: { y } } }));
+
+test('the page scrolls to a place or an element, and says where it is', async () => {
+  ReactNative.layout.of = (props) => (props.testID === 'far' ? { y: 900, height: 50 } : { y: 0, height: 0 });
+  const page = await draw('', '<p>top</p><div id="far">far</div>');
+  ReactNative.Animated.ScrollView.calls.length = 0;
+  await page.do(() => window.scrollTo(0, 120));
+  await page.do(() => window.scrollTo({ top: 200 }));
+  assert.deepEqual(scrolls(), [120, 200]);
+  await scrolled(page, 333);
+  assert.equal(window.scrollY, 333);
+  await page.do(() => window.scrollBy(0, 10));
+  assert.equal(scrolls().at(-1), 343);
+  await page.do(() => document.getElementById('far').scrollIntoView());
+  assert.equal(scrolls().at(-1), 892);
+  ReactNative.layout.of = () => ({ y: 0, height: 0 });
+  page.renderer.unmount();
+});
+
+test('the keyboard takes its height off the page, and the field being typed in is brought above it', async () => {
+  ReactNative.layout.of = (props) => (flat(props.style).marginTop === 7 ? { y: 700, height: 40 } : { y: 0, height: 0 });
+  const page = await draw('input { margin-top: 7px; }', '<input id="a">');
+  const view = () => page.all('Animated.ScrollView')[0];
+  await page.do(() => view().props.onLayout({ nativeEvent: { layout: { height: 800 } } }));
+  await page.do(() => page.all('TextInput')[0].props.onFocus());
+  ReactNative.Animated.ScrollView.calls.length = 0;
+  // The stand-in's page is at 24–824 on the screen; the keyboard's top is at 524.
+  await page.do(async () => { ReactNative.Keyboard.emit('keyboardDidShow', { endCoordinates: { screenY: 524 } }); await new Promise((r) => setTimeout(r, 80)); });
+  assert.equal(flat(view().props.style).marginBottom, 300);
+  assert.deepEqual(scrolls(), [700 + 40 + 24 - 500]);
+  await page.do(() => ReactNative.Keyboard.emit('keyboardDidHide'));
+  assert.equal(flat(view().props.style).marginBottom, 0);
+  ReactNative.layout.of = () => ({ y: 0, height: 0 });
+  page.renderer.unmount();
+});
+
+test('a new page opens at its top or the element it names; one come back to, where it was left', async () => {
+  const app = createApp({ routes: [{ path: '/', tag: 'home-page' }, { path: '/b', tag: 'b-page', load: () => ({ innerHTML: '<p id="add">x</p>' }) }] });
+  let renderer;
+  await act(async () => { renderer = TestRenderer.create(React.createElement(ZubraApp, { app })); await settle(); });
+  const landed = [];
+  const { land } = document._scroller;
+  document._scroller.land = (target) => { landed.push([target.y, target.node?.id ?? null]); land(target); };
+  document._scroller.at = 450;
+  await act(async () => { await app.navigate('/b'); await settle(); });
+  document._scroller.at = 70;
+  await act(async () => { await app.navigate('/b#add'); await settle(); });
+  await act(async () => { app.back(); await settle(); });
+  await act(async () => { app.back(); await settle(); });
+  document._scroller.at = 33;
+  await act(async () => { history.go(1); await settle(); });
+  await act(async () => { app.back(); await settle(); });
+  await act(async () => { history.go(1); await settle(); });
+  await act(async () => { await app.navigate('/b#add', { reload: true }); await settle(); });
+  await act(async () => { await app.reload(); await settle(); });
+  assert.deepEqual(landed, [[0, null], [0, 'add'], [70, null], [450, null], [70, null], [33, null], [70, null], [0, 'add']]);
+  await act(async () => { document._scroller.settle(); renderer.unmount(); });
+});
+
+test('autofocus passes over a field that isn’t showing', async () => {
+  const app = createApp({ routes: [{ path: '/', tag: 'focus-page', load: () => ({ innerHTML: '<dialog><button id="no" autofocus>x</button></dialog><input id="yes" autofocus>' }) }] });
+  let renderer;
+  await act(async () => { renderer = TestRenderer.create(React.createElement(ZubraApp, { app })); await settle(); });
+  assert.equal(document.activeElement.id, 'yes');
+  await act(async () => renderer.unmount());
+});
+
+// ---- the screen
+
+test('a page stays clear of the phone’s own bars', async () => {
+  const get = ReactNative.Dimensions.get;
+  ReactNative.Dimensions.get = (what) => ({ ...get(what), height: what === 'screen' ? 900 : 844 });
+  const app = createApp({ routes: [{ path: '/', tag: 'bars-page', load: () => ({ textContent: 'x' }) }], styles: 'body { background: blue; }' });
+  let renderer;
+  await act(async () => { renderer = TestRenderer.create(React.createElement(ZubraApp, { app })); await settle(); });
+  const page = renderer.root.findAll((n) => n.type === 'View' && flat(n.props.style).paddingTop === 24)[0];
+  assert.equal(flat(page.props.style).paddingBottom, 900 - 844 - 24);
+  assert.equal(flat(page.props.style).backgroundColor, 'rgb(0, 0, 255)', 'the page’s own color is behind them');
+  ReactNative.Dimensions.get = get;
+  await act(async () => renderer.unmount());
+});
+
+test('matchMedia says when its answer changes, and the window’s size is the screen’s', () => {
+  const app = createApp({ routes: [] });
+  app.setMedia({ width: 400, height: 800, dark: false });
+  const list = matchMedia('(prefers-color-scheme: dark)');
+  const heard = [];
+  list.addEventListener('change', (event) => heard.push(event.matches));
+  app.setMedia({ dark: true });
+  app.setMedia({ width: 500 });
+  assert.deepEqual(heard, [true]);
+  assert.deepEqual([window.innerWidth, window.innerHeight], [500, 800]);
+});
+
+// ---- boxes
+
+test('margins between blocks collapse, and a first or last child’s goes outside its parent', async () => {
+  const page = await draw(`body { margin: 0; } div, p, section { display: block; margin: 0; }
+    #a { margin-bottom: 20px; } #b { margin-top: 30px; margin-bottom: 8px; } #c { margin-top: 5px; }
+    #in { margin-top: 12px; margin-bottom: 40px; } #boxed { padding: 1px; } #edge { margin: 6px 0; }
+    #row { display: flex; flex-direction: column; } #x { margin-bottom: 9px; } #y { margin-top: 9px; }`,
+  '<p id="a">a</p><p id="b">b</p><section id="c"><p id="in">in</p></section><div id="boxed"><p id="edge">e</p></div><div id="row"><p id="x">x</p><p id="y">y</p></div>');
+  const top = (id) => page.style(id).marginTop ?? 0;
+  const bottom = (id) => page.style(id).marginBottom ?? 0;
+  assert.equal(bottom('a') + top('b'), 30, 'the larger of 20 and 30');
+  assert.equal(bottom('b') + top('c'), 12, 'of 8, 5 and the child’s 12');
+  assert.equal(top('in'), 0);
+  assert.equal(bottom('c'), 40, 'the last child’s');
+  assert.equal(bottom('in'), 0);
+  assert.equal(top('edge'), 6, 'padding keeps it in');
+  assert.equal(bottom('x') + top('y'), 18, 'a flex container’s don’t collapse');
+  page.renderer.unmount();
+});
+
+test('what’s absolute is placed by the nearest positioned box, as on the web', async () => {
+  const page = await draw('#plain { display: flex; } #rel { position: relative; } #moved { transform: translateX(2px); } #item { z-index: 2; }',
+    '<div id="plain"><div id="item">i</div></div><div id="rel">r</div><div id="moved">m</div>');
+  assert.equal(page.style('plain').position, 'static');
+  assert.equal(page.style('rel').position, 'relative');
+  assert.equal(page.style('moved').position, undefined, 'a transform positions');
+  assert.equal(page.style('item').position, undefined, 'and a flex item’s z-index counts');
+  page.renderer.unmount();
+});
+
+test('order puts flex items in their order', async () => {
+  const page = await draw('div { display: flex; } #b { order: -1; } #c { order: 1; }', '<div><p id="c">c</p><p id="a">a</p><p id="b">b</p></div>');
+  assert.deepEqual(page.all('Text').map(textOf).filter((t) => t.length === 1), ['b', 'a', 'c']);
+  page.renderer.unmount();
+});
+
+test('a grid column as wide as its content is as wide in every row', async () => {
+  const page = await draw('dl { display: grid; grid-template-columns: max-content 1fr; }', '<dl><dt>a</dt><dd>1</dd><dt>long</dt><dd>2</dd></dl>');
+  const cells = () => page.all('View').filter((n) => n.props.onLayout && flat(n.props.style).flexShrink === 0);
+  assert.equal(cells().length, 2);
+  await page.do(() => cells()[0].props.onLayout({ nativeEvent: { layout: { width: 20 } } }));
+  await page.do(() => cells()[1].props.onLayout({ nativeEvent: { layout: { width: 63.2 } } }));
+  await page.do(() => cells()[0].props.onLayout({ nativeEvent: { layout: { width: 30 } } }));
+  assert.deepEqual(cells().map((n) => flat(n.props.style).minWidth), [64, 64]);
+  page.renderer.unmount();
+});
+
+test('a summary has its marker, turned when it’s open; one that says it has none, none', async () => {
+  const page = await draw('#plain summary { list-style: none; }', '<details id="d"><summary>More</summary><p>x</p></details><details id="plain"><summary>Bare</summary></details>');
+  const marks = () => page.all('Text').map(textOf).filter((t) => t === '▶' || t === '▼');
+  assert.deepEqual(marks(), ['▶']);
+  await page.do(() => document.getElementById('d').setAttribute('open', ''));
+  assert.deepEqual(marks(), ['▼']);
+  page.renderer.unmount();
+});
+
+test('a button’s words are in its middle', async () => {
+  const page = await draw('#f { display: flex; }', '<button id="b">b</button><button id="f">f</button>');
+  assert.equal(page.style('b').justifyContent, 'center');
+  assert.equal(page.style('f').justifyContent, undefined);
+  page.renderer.unmount();
+});
+
+test('an inline-block with nothing to see of its box flows with the text; one with a background doesn’t', async () => {
+  const page = await draw('b { display: inline-block; min-width: 20px; } i { display: inline-block; background: red; }', '<p id="p"><b>To-do</b> Call</p><p id="q"><i>New</i> Call</p>');
+  assert.ok(page.text('To-do Call'));
+  assert.equal(page.text('New Call'), undefined);
+  page.renderer.unmount();
+});
+
+test('a dialog is no wider than the screen, whatever its width and margins', async () => {
+  const page = await draw('dialog { width: 379px; margin: auto; }', '<dialog id="d"><p>Sure?</p></dialog>');
+  await page.do(() => document.getElementById('d').showModal());
+  const box = page.all('View').map((n) => flat(n.props.style)).find((s) => s.width === 379);
+  assert.equal(box.maxWidth, '100%');
+  assert.equal(box.alignSelf, 'center');
+  assert.deepEqual([box.marginLeft, box.marginTop, box.marginHorizontal], [0, 0, undefined]);
+  page.renderer.unmount();
+});
+
+// ---- the server
+
+const page = (body, url) => Object.assign(new Response(`<!doctype html><html><head><title>t</title></head><body>${body}</body></html>`, { headers: { 'content-type': 'text/html' } }), { fakeUrl: url });
+const serve = (pages) => async (url) => {
+  const path = new URL(url).pathname;
+  const response = page(pages[path], url);
+  Object.defineProperty(response, 'url', { value: url.split('#')[0] });
+  return response;
+};
+
+test('a link’s fragment is kept in the address, where the page’s components read it', async () => {
+  const app = createApp({ server: 'https://hq.example/', fetch: serve({ '/': '<p>home</p>', '/b': '<p id="add">b</p>' }) });
+  await app.start();
+  await app.navigate('/b#add');
+  assert.equal(location.href, 'https://hq.example/b#add');
+  assert.equal(app.state.url, 'https://hq.example/b#add');
+});
+
+test('a form with a file goes by XMLHttpRequest, its file named by its place on the phone', async () => {
+  const sent = [];
+  globalThis.XMLHttpRequest = class {
+    headers = {};
+    open(method, url) { Object.assign(this, { method, url }); }
+    setRequestHeader(name, value) { this.headers[name] = value; }
+    getResponseHeader() { return 'text/html'; }
+    send(body) {
+      sent.push({ method: this.method, url: this.url, headers: this.headers, body: body.parts });
+      Object.assign(this, { status: 200, responseURL: 'https://hq.example/done', responseText: '<html><body><p>Saved</p></body></html>' });
+      queueMicrotask(this.onload);
+    }
+  };
+  globalThis.__NativeFormData = class { parts = []; append(name, value) { this.parts.push([name, value]); } };
+  const fetched = globalThis.fetch;
+  globalThis.fetch = serve({ '/': '<form action="/up" method="post" enctype="multipart/form-data"><input name="a" value="1"><input type="file" name="f"><button>Go</button></form>' });
+  try {
+    const app = createApp({ server: 'https://hq.example/', headers: { 'X-Key': 'k' } });
+    await app.start();
+    document.querySelector('[type=file]')._files = [{ uri: 'file:///x/r.png', name: 'r.png', type: 'image/png', size: 3 }];
+    document.querySelector('button').click();
+    for (let i = 0; i < 50 && !document.body.textContent.includes('Saved'); i++) await settle();
+    assert.equal(sent.length, 1, app.state.error?.stack);
+    assert.equal(`${sent[0].method} ${sent[0].url}`, 'POST https://hq.example/up');
+    assert.equal(sent[0].headers.Origin, 'https://hq.example');
+    assert.equal(sent[0].headers['X-Key'], 'k');
+    assert.deepEqual(sent[0].body, [['a', '1'], ['f', { uri: 'file:///x/r.png', name: 'r.png', type: 'image/png' }]]);
+    assert.equal(app.state.url, 'https://hq.example/done');
+  } finally {
+    globalThis.fetch = fetched;
+    delete globalThis.XMLHttpRequest;
+    delete globalThis.__NativeFormData;
+  }
+});
+
+test('what’s wrong with a field is said on the screen', async () => {
+  const app = createApp({ server: 'https://hq.example/', fetch: serve({ '/': '<form action="/x"><label for="a">Name</label><input id="a" required><button>Go</button></form>' }) });
+  let renderer;
+  await act(async () => { renderer = TestRenderer.create(React.createElement(ZubraApp, { app })); await settle(); });
+  await act(async () => { await settle(); await settle(); });
+  await act(async () => { document.querySelector('button').click(); await settle(); });
+  const said = renderer.root.findAll((n) => n.type === 'Text').map(textOf).find((t) => t.startsWith('Name: '));
+  assert.equal(said, `Name: ${document.getElementById('a').validationMessage}`);
+  await act(async () => renderer.unmount());
+});
+
+test('a container’s width is worked out again once it’s been laid out', async () => {
+  const page = await draw('main { container-type: inline-size; } p { color: red; } @container (min-width: 700px) { p { color: blue; } }', '<main id="m"><p>a</p></main>');
+  const color = () => flat(page.text('a').props.style).color;
+  assert.equal(color(), 'rgb(255, 0, 0)');
+  for (const [width, is] of [[800, 'rgb(0, 0, 255)'], [300, 'rgb(255, 0, 0)']]) {
+    await page.do(() => page.all('View').find((n) => n.props.testID === 'm').props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width, height: 9 } } }));
+    assert.equal(color(), is);
+  }
+  page.renderer.unmount();
+});
+
+test('a mask’s shapes are painted the box’s color, the ones that name no fill too', async () => {
+  useSvgLibrary(svgLibrary);
+  const svg = "data:image/svg+xml,%3Csvg viewBox='0 0 9 9'%3E%3Cpath d='M0 0h9'/%3E%3Ccircle r='2' fill='none'/%3E%3C/svg%3E";
+  const page = await draw(`p::before { content: ""; width: 9px; height: 9px; display: block; background: currentColor; mask: url("${svg}"); } p { color: blue; }`, '<p>a</p>');
+  assert.equal(page.all('Path')[0].props.fill, 'rgb(0, 0, 255)');
+  assert.equal(page.all('Circle')[0].props.fill, 'none');
+  page.renderer.unmount();
+});

@@ -106,6 +106,7 @@ class History {
   go(delta = 0) {
     const to = this._at + delta;
     if (delta === 0 || to < 0 || to >= this._entries.length) return;
+    this._keepScroll();
     this._at = to;
     const entry = this._entries[to];
     this._window.location._set(entry.url);
@@ -116,6 +117,9 @@ class History {
       this._window.document._traverse?.(entry.url);
     });
   }
+  /** Where this page was scrolled to, for coming back to it. */
+  _keepScroll(y = this._window.document._scroller?.at ?? 0) { this._entries[this._at].scroll = y; }
+  get _scroll() { return this._entries[this._at].scroll ?? 0; }
   back() { this.go(-1); }
   forward() { this.go(1); }
   get canGoBack() { return this._at > 0; }
@@ -285,16 +289,30 @@ export function install({ url = 'http://localhost/', target = globalThis } = {})
   define('location', new Location(window, url));
   define('history', new History(window));
   define('getComputedStyle', (element) => element.ownerDocument?._computedStyle?.(element) ?? element.style);
+  // The screen turned, or went dark (the app's setMedia): the queries that now answer otherwise say so.
+  const mediaLists = new Set();
+  define('__zubraMediaChanged', () => {
+    for (const list of mediaLists) list._check();
+    window.dispatchEvent(new events.Event('resize'));
+  });
   define('matchMedia', (query) => {
     const listeners = new Set();
     const list = {
       media: query,
       get matches() { return evaluateMedia(query); },
-      addEventListener: (type, fn) => listeners.add(fn),
+      addEventListener: (type, fn) => { listeners.add(fn); mediaLists.add(list); },
       removeEventListener: (type, fn) => listeners.delete(fn),
-      addListener: (fn) => listeners.add(fn),
+      addListener: (fn) => { listeners.add(fn); mediaLists.add(list); },
       removeListener: (fn) => listeners.delete(fn),
       onchange: null,
+    };
+    let was = list.matches;
+    list._check = () => {
+      if (list.matches === was) return;
+      was = list.matches;
+      const event = Object.assign(new events.Event('change'), { matches: was, media: query });
+      list.onchange?.(event);
+      for (const listener of [...listeners]) listener.handleEvent ? listener.handleEvent(event) : listener.call(list, event);
     };
     return list;
   });
@@ -308,15 +326,22 @@ export function install({ url = 'http://localhost/', target = globalThis } = {})
   define('alert', (message) => window.__zubraAlert?.(String(message ?? '')));
   define('confirm', () => true);
   define('prompt', () => null);
-  define('scrollTo', () => {});
-  define('scrollBy', () => {});
+  const scroll = (x, y) => {
+    const to = typeof x === 'object' && x !== null ? x : { top: y };
+    if (to.top !== undefined) document._scroller?.to(Number(to.top) || 0, to.behavior === 'smooth');
+  };
+  define('scrollTo', scroll);
+  define('scroll', scroll);
+  define('scrollBy', (x, y) => scroll(typeof x === 'object' && x !== null ? { ...x, top: (document._scroller?.at ?? 0) + (x.top ?? 0) } : { top: (document._scroller?.at ?? 0) + (y ?? 0) }));
   define('scrollX', 0);
-  define('scrollY', 0);
   define('pageXOffset', 0);
-  define('pageYOffset', 0);
+  for (const name of ['scrollY', 'pageYOffset']) Object.defineProperty(window, name, { get: () => document._scroller?.at ?? 0, configurable: true });
   define('devicePixelRatio', window.devicePixelRatio ?? 2);
-  define('innerWidth', globalThis.__zubraMedia?.width ?? 390);
-  define('innerHeight', globalThis.__zubraMedia?.height ?? 844);
+  for (const [name, size] of [['innerWidth', 'width'], ['innerHeight', 'height']]) {
+    try {
+      Object.defineProperty(window, name, { get: () => globalThis.__zubraMedia?.[size] ?? (size === 'width' ? 390 : 844), configurable: true });
+    } catch { /* fixed by the platform: its own stays */ }
+  }
   define('isSecureContext', true);
   Object.defineProperty(window, 'origin', { get: () => window.location.origin, configurable: true });
   define('CSS', {

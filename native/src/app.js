@@ -52,6 +52,22 @@ export function createApp(options = {}) {
     return { status: response.status, url: response.url || url, text, type: response.headers?.get?.('content-type') ?? '' };
   }
 
+  /**
+   * A form with files: sent by XMLHttpRequest, which reads each from its place on the phone as it
+   * goes. (Expo's fetch can't: it takes a file only as its bytes.)
+   */
+  function upload(url, body, headers) {
+    return new Promise((resolve, reject) => {
+      const xhr = new globalThis.XMLHttpRequest();
+      xhr.open('POST', url);
+      xhr.withCredentials = true;
+      for (const [name, value] of Object.entries({ Accept: 'text/html,application/xhtml+xml', 'X-Zubra-Client': 'native', ...options.headers, ...headers })) xhr.setRequestHeader(name, value);
+      xhr.onload = () => resolve({ status: xhr.status, url: xhr.responseURL || url, text: xhr.responseText, type: xhr.getResponseHeader('content-type') ?? '' });
+      xhr.onerror = xhr.ontimeout = () => reject(new Error('Network request failed'));
+      xhr.send(body);
+    });
+  }
+
   async function stylesheet(href) {
     if (!linked.has(href)) {
       linked.set(href, doFetch(href, { headers: { Accept: 'text/css', ...options.headers } })
@@ -156,7 +172,8 @@ export function createApp(options = {}) {
   }
 
   function focusAutofocus() {
-    const auto = document.body.querySelector('[autofocus]');
+    // (Not one that isn't showing: a closed dialog's is for when it opens.)
+    const auto = [...document.body.querySelectorAll('[autofocus]')].find((element) => !element.closest('dialog:not([open]), details:not([open]), [hidden]'));
     if (auto) queueMicrotask(() => auto.focus());
   }
 
@@ -202,8 +219,9 @@ export function createApp(options = {}) {
     const there = new URL(url);
     if (!reload && here && here.origin === there.origin && here.pathname === there.pathname && here.search === there.search && there.hash) {
       // A link within the page: nothing to load.
-      if (history === 'push') globalThis.history.pushState(null, '', url);
+      if (history === 'push') { globalThis.history._keepScroll(); globalThis.history.pushState(null, '', url); }
       set({ url });
+      land(history);
       return;
     }
     const mine = ++generation;
@@ -212,19 +230,38 @@ export function createApp(options = {}) {
       if (server) {
         const response = await request(url);
         if (mine !== generation) return;
-        await show(response.text, response.url);
-        record(response.url, history);
-        set({ status: 'ready', url: response.url, httpStatus: response.status });
+        if (history === 'push') globalThis.history._keepScroll();
+        // (A redirect that names no fragment keeps the link's.)
+        const at = response.url.includes('#') ? response.url : response.url + there.hash;
+        await show(response.text, at);
+        record(at, history);
+        land(reload && history === 'replace' ? 'reload' : history);
+        set({ status: 'ready', url: at, httpStatus: response.status });
       } else {
+        if (history === 'push') globalThis.history._keepScroll();
         await showRoute(url);
         if (mine !== generation) return;
         record(url, history);
+        land(reload && history === 'replace' ? 'reload' : history);
         set({ status: 'ready', url });
       }
     } catch (error) {
       if (mine !== generation) return;
       set({ status: 'error', error, url });
     }
+  }
+
+  /**
+   * Where a page shown is scrolled to, as in a browser: a new one to its top (or the element its
+   * address names), one come back to where it was left, one loaded again where it is.
+   */
+  function land(history) {
+    if (history === 'reload') return;
+    const id = decodeURIComponent(globalThis.location.hash.slice(1));
+    const node = history !== 'none' && id ? document.getElementById(id) : null;
+    const target = { y: history === 'none' ? globalThis.history._scroll : 0, node };
+    if (document._scroller) document._scroller.land(target);
+    else document._landing = target; // not drawn yet
   }
 
   function record(url, history) {
@@ -270,11 +307,14 @@ export function createApp(options = {}) {
     const mine = ++generation;
     set({ status: 'loading', error: null });
     try {
-      const response = await request(action, { method: 'POST', body, headers });
+      const native = typeof body !== 'string' && !options.fetch && globalThis.XMLHttpRequest;
+      const response = native ? await upload(action, body, headers) : await request(action, { method: 'POST', body, headers });
       if (mine !== generation) return;
+      globalThis.history._keepScroll();
       await show(response.text, response.url);
       // A redirect after the post (the usual answer) is a new page; a page re-rendered with errors replaces this one.
       record(response.url, response.url !== state.url ? 'push' : 'replace');
+      land('push');
       set({ status: 'ready', url: response.url, httpStatus: response.status });
     } catch (error) {
       if (mine !== generation) return;
@@ -288,6 +328,10 @@ export function createApp(options = {}) {
     return navigate(href, { history: info.history ?? 'push', reload: info.reload });
   };
   document._submit = (form, submitter) => submit(form, submitter);
+  document._onInvalid = (control, message) => {
+    const name = control.labels?.[0]?.textContent.trim() || control.getAttribute('aria-label');
+    set({ notice: { text: name ? `${name}: ${message}` : message } });
+  };
   document._traverse = (url) => navigate(url, { history: 'none' });
 
   const app = {
@@ -324,6 +368,7 @@ export function createApp(options = {}) {
       globalThis.__zubraMedia = engine.media;
       engine.epoch++;
       engine.onSheetsChanged?.();
+      globalThis.__zubraMediaChanged?.();
     },
   };
   return app;

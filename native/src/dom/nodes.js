@@ -49,6 +49,8 @@ function findLast(list, test) {
 
 function changed(node) {
   node._version = (node._version ?? 0) + 1;
+  // What has no box of its own (`display: contents`, a slot) is drawn by the element around it.
+  if (node._drawnBy) changed(node._drawnBy);
   if (node._watchers) for (const listener of node._watchers) listener(node);
 }
 
@@ -923,7 +925,7 @@ export class Element extends Node {
   set scrollTop(value) { this._scrollTop = Number(value) || 0; }
   get scrollLeft() { return this._scrollLeft ?? 0; }
   set scrollLeft(value) { this._scrollLeft = Number(value) || 0; }
-  scrollIntoView() {}
+  scrollIntoView(options) { this.ownerDocument?._scroller?.show(this, { animated: options?.behavior === 'smooth', align: options?.block === 'nearest' ? 'nearest' : options?.block ?? 'start' }); }
   scrollTo() {}
   scrollBy() {}
   scroll() {}
@@ -1221,7 +1223,7 @@ export class HTMLElement extends Element {
       this._clicking = false;
     }
   }
-  focus(options) { setFocus(this.ownerDocument, focusTarget(this), options); }
+  focus() { setFocus(this.ownerDocument, focusTarget(this)); }
   blur() { if (this.ownerDocument._activeElement === this) setFocus(this.ownerDocument, null); }
   showPopover() {
     if (this._popoverOpen) return;
@@ -1251,11 +1253,17 @@ function focusTarget(element) {
   return element;
 }
 
-/** Move focus, firing blur/focusout on the old element and focus/focusin on the new one. */
-export function setFocus(doc, element) {
+/**
+ * Move focus, firing blur/focusout on the old element and focus/focusin on the new one. With
+ * `fromView` the phone has already moved it, and isn't told to: an answer to the field that lost
+ * focus would take it from the one that just got it.
+ */
+export function setFocus(doc, element, { fromView = false } = {}) {
   const previous = doc._activeElement;
   if (previous === element) return;
   doc._activeElement = element;
+  // `:focus` starts and stops matching: styled again, as for an attribute.
+  for (const node of [previous, element]) if (node && doc._attributeWatchers) for (const listener of doc._attributeWatchers) listener(node);
   if (previous) {
     previous.dispatchEvent(new FocusEvent('blur', { relatedTarget: element, composed: true }));
     previous.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: element, composed: true }));
@@ -1266,7 +1274,7 @@ export function setFocus(doc, element) {
     element.dispatchEvent(new FocusEvent('focusin', { bubbles: true, relatedTarget: previous, composed: true }));
     changed(element);
   }
-  doc._onFocus?.(element);
+  if (!fromView) doc._onFocus?.(element);
 }
 
 export class ElementInternals {
@@ -1411,7 +1419,23 @@ export class HTMLFormElement extends HTMLElement {
   requestSubmit(submitter = null) {
     if (submitter && submitter.form !== this) throw domError('NotFoundError', 'The specified element is not owned by this form element.');
     const validate = !this.noValidate && !submitter?.hasAttribute?.('formnovalidate');
-    if (validate && !this.checkValidity()) return;
+    if (validate) {
+      // As a browser does: the first field that's wrong gets the focus and says why, unless its
+      // `invalid` event was prevented (by a component that says so itself).
+      const said = [];
+      let ok = true;
+      for (const control of this.elements) {
+        if (typeof control.checkValidity !== 'function' || control.willValidate === false || control.validity?.valid !== false) continue;
+        ok = false;
+        if (control.dispatchEvent(new Event('invalid', { cancelable: true }))) said.push(control);
+      }
+      if (said[0]) {
+        said[0].focus();
+        said[0].scrollIntoView({ block: 'center', behavior: 'smooth' });
+        this.ownerDocument._onInvalid?.(said[0], said[0].validationMessage);
+      }
+      if (!ok) return;
+    }
     const event = new SubmitEvent('submit', { bubbles: true, cancelable: true, submitter });
     if (this.dispatchEvent(event)) this.submit(submitter);
   }

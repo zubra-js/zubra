@@ -91,7 +91,7 @@ function toViewStyle(computed, engine, { flexItem, gridItem, holdsBlocks }) {
   }
   const justify = v.get('justify-content');
   if (justify && isFlex) style.justifyContent = JUSTIFY[justify] ?? 'flex-start';
-  const alignContent = v.get('align-content');
+  const alignContent = v.get('align-content') ?? (style.flexWrap ? 'stretch' : undefined); // the web's default
   if (alignContent && isFlex) style.alignContent = ALIGN[alignContent] ?? JUSTIFY[alignContent];
   // Block flow centres nothing; `margin: auto` on a fixed-width box centres it (below).
 
@@ -117,8 +117,6 @@ function toViewStyle(computed, engine, { flexItem, gridItem, holdsBlocks }) {
   // In block flow neither does anything.
   const alignSelf = !flexItem ? null : gridItem ? v.get('justify-self') : v.get('align-self');
   if (alignSelf && alignSelf !== 'auto' && alignSelf !== 'normal') style.alignSelf = ALIGN[alignSelf] ?? 'auto';
-  const order = v.get('order');
-  if (order) style.order = Number(order);
 
   for (const name of ['width', 'height', 'min-width', 'min-height', 'max-width', 'max-height']) {
     const raw = v.get(name);
@@ -210,7 +208,13 @@ function toViewStyle(computed, engine, { flexItem, gridItem, holdsBlocks }) {
   const position = v.get('position');
   if (position === 'absolute' || position === 'fixed') style.position = 'absolute';
   else if (position === 'relative') style.position = 'relative';
-  else { delete style.top; delete style.right; delete style.bottom; delete style.left; }
+  else {
+    delete style.top; delete style.right; delete style.bottom; delete style.left;
+    // React Native's views are `relative` unless told: what's absolute inside this one is placed
+    // by the nearest box that says it's positioned, as on the web. (One that's transformed is.)
+    const moved = ['transform', 'translate', 'rotate', 'scale'].some((name) => v.has(name) && v.get(name) !== 'none');
+    if (position !== 'sticky' && !moved && !(flexItem && v.get('z-index'))) style.position = 'static';
+  }
   const z = v.get('z-index');
   if (z && z !== 'auto') style.zIndex = Number(z);
   const overflowX = v.get('overflow-x');
@@ -232,8 +236,25 @@ function toViewStyle(computed, engine, { flexItem, gridItem, holdsBlocks }) {
   const transform = v.get('transform');
   if (transform && transform !== 'none') parts.push(transform);
   const combined = parts.join(' ').replace(/translate\(([^,)]+),\s*([^)]+)\)/g, 'translateX($1) translateY($2)').replace(/scale\(([^,)]+),\s*([^)]+)\)/g, 'scaleX($1) scaleY($2)');
-  if (combined && /^(\s*(translate[XY]?|scale[XY]?|rotate[XYZ]?|skew[XY]?)\([^)]*\))+\s*$/.test(combined) && !/%|em|rem/.test(combined)) {
-    style.transform = combined;
+  if (combined && /^(\s*(translate[XY]?|scale[XY]?|rotate[XYZ]?|skew[XY]?)\([^)]*\))+\s*$/.test(combined)) {
+    const pixels = combined.replace(/(-?[\d.]+)(rem|em|vw|vh)\b/g, (text) => { const n = length(text, context); return typeof n === 'number' ? `${round(n)}px` : text; });
+    // A share of the element's own size (`translate(-50%)`) is a list to React Native.
+    if (!pixels.includes('%')) style.transform = pixels;
+    else style.transform = [...pixels.matchAll(/([a-zA-Z]+)\(\s*([^)]+?)\s*\)/g)].map(([, name, value]) => ({ [name]: /^-?[\d.]+(px)?$/.test(value) ? parseFloat(value) : value }));
+  }
+  // (An outline is a ring outside the box: the focus rings pages draw.)
+  const outline = v.get('outline');
+  if (outline && !/^(none|0)/.test(outline)) {
+    const parts = splitValue(outline);
+    const width = parts.map((part) => px(part, context)).find((n) => typeof n === 'number');
+    const paint = parts.map((part) => (/^[a-z#]/i.test(part) && !/^(auto|solid|dashed|dotted|double)$/.test(part) ? color(part, computed) : undefined)).find(Boolean);
+    if (width) {
+      style.outlineWidth = width;
+      style.outlineColor = paint ?? formatColor(computed.color);
+      style.outlineStyle = parts.find((part) => part === 'dashed' || part === 'dotted') ?? 'solid';
+      const offset = px(v.get('outline-offset'), context);
+      if (typeof offset === 'number') style.outlineOffset = offset;
+    }
   }
   return style;
 }
@@ -282,7 +303,9 @@ export function textStyle(computed, engine) {
 
 function toTextStyle(computed, engine) {
   const v = computed.values;
-  const style = { color: formatColor(computed.color), fontSize: round(computed.fontSize) };
+  // (Android draws text of a color with no alpha at all in its default, black: nearly none, then.)
+  const [r, g, b, a] = computed.color;
+  const style = { color: formatColor(a > 0 ? computed.color : [r, g, b, 0.01]), fontSize: round(computed.fontSize) };
   const weight = v.get('font-weight');
   if (weight) {
     const n = WEIGHTS[weight] ?? (/^\d+$/.test(weight) ? String(Math.min(900, Math.max(100, Math.round(Number(weight) / 100) * 100))) : undefined);
@@ -379,7 +402,7 @@ function trackSize(token, context) {
   }
   const n = length(token, context);
   if (typeof n === 'number') return { px: n };
-  return { auto: true };
+  return { auto: true, max: token === 'max-content' };
 }
 
 const camel = (name) => name.replace(/-([a-z])/g, (_, c) => c.toUpperCase());

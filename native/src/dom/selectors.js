@@ -293,7 +293,7 @@ function matchTest(element, test, context) {
       const [a, b] = test.nth;
       return a === 0 ? position === b : (position - b) / a >= 0 && (position - b) % a === 0;
     }
-    case 'empty': return element.childNodes.every((n) => n.nodeType === 8 || (n.nodeType === 3 && n.data === ''));
+    case 'empty': return element.childNodes.every((n) => n.nodeType === 8 || n.nodeType === 7 || (n.nodeType === 3 && n.data === ''));
     case 'checked': return !!element.checked || (element.localName === 'option' && !!element.selected);
     case 'disabled': return isDisabled(element);
     case 'enabled': return ['input', 'button', 'select', 'textarea', 'option', 'fieldset'].includes(element.localName) && !isDisabled(element);

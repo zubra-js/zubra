@@ -9,7 +9,7 @@
 // .value and fires `input`, so components' own listeners and forms work unchanged.
 
 import React from 'react';
-import { View, Text, TextInput, Pressable, Image, ScrollView, Modal, StyleSheet, Animated } from 'react-native';
+import { Keyboard, View, Text, TextInput, Pressable, Image, ScrollView, Modal, StyleSheet, Animated } from 'react-native';
 import { watch, watchAttributes, touch, setFocus } from '../dom/nodes.js';
 import { InputEvent, Event, KeyboardEvent } from '../dom/events.js';
 import { viewStyle, textStyle, textLayout, gridColumns, displayOf } from '../style/native.js';
@@ -147,12 +147,14 @@ function isTextual(engine, element, computed) {
   if (element._textual && element._textual.computed === computed && element._textual.version === element._version) return element._textual.value;
   let value = false;
   const display = displayOf(computed);
-  if (display === 'inline' && !INTERACTIVE.has(element.localName) && !element._shadowRoot && !element.localName.includes('-')) {
+  if ((display === 'inline' || display === 'inline-block') && !INTERACTIVE.has(element.localName) && !element._shadowRoot && !element.localName.includes('-')) {
     // An inline element flows with the text around it whatever its padding or border (on the
     // web those don't break the line): it stays text unless it's taken out of the flow, sized,
     // or visually hidden.
     const style = viewStyle(computed, engine);
-    if (style.position !== 'absolute' && style.width === undefined && style.height === undefined && style.opacity !== 0) {
+    // (An inline-block with nothing to see of its box is text too: a word with room after it.)
+    const boxed = display === 'inline-block' && Object.keys(style).some((key) => /^(background|border|padding|box|overflow|transform)/.test(key) && style[key]);
+    if (style.position !== 'absolute' && !boxed && style.width === undefined && style.height === undefined && style.opacity !== 0) {
       value = element.childNodes.every((child) => {
         if (child.nodeType === 3 || child.nodeType === 8 || child.nodeType === 7) return true;
         if (child.nodeType !== 1) return true;
@@ -172,6 +174,9 @@ function isTextual(engine, element, computed) {
  * textual elements), `{ kind: 'element', node, computed, inline }` for the rest.
  */
 function itemsOf(engine, element, computed) {
+  // Asked for to draw it, and to see whether margins go through it: worked out once.
+  const cache = element._items;
+  if (cache && cache.computed === computed && cache.version === element._version && cache.epoch === engine.epoch) return cache.items;
   const items = [];
   // In a flex or grid container every child element is an item of its own (blockified), and only
   // runs of text between them are anonymous items: no line of inline content crosses elements.
@@ -186,10 +191,11 @@ function itemsOf(engine, element, computed) {
     for (const node of nodes) {
       if (node.nodeType === 3) { pushText({ node, computed: parentComputed }); continue; }
       if (node.nodeType !== 1) continue;
-      if (node.localName === 'slot' && node.getRootNode().host) { visit(slotted(node), parentComputed); continue; }
+      if (node.localName === 'slot' && node.getRootNode().host) { node._drawnBy = element; visit(slotted(node), parentComputed); continue; }
       const c = computedOf(engine, node, parentComputed);
       const display = displayOf(c);
-      if (display === 'none') continue;
+      if (display === 'none') { node._drawnBy = undefined; continue; }
+      node._drawnBy = display === 'contents' ? element : undefined;
       if (display === 'contents') { visit(shownChildren(node), c); continue; }
       if (node.localName === 'br') { if (!blockify) pushText({ node, computed: c, br: true }); continue; }
       if (!blockify && isTextual(engine, node, c)) { pushText({ node, computed: c }); continue; }
@@ -207,6 +213,7 @@ function itemsOf(engine, element, computed) {
   generated('before');
   visit(shownChildren(element), computed);
   generated('after');
+  element._items = { computed, version: element._version, epoch: engine.epoch, items };
   return items;
 }
 
@@ -319,17 +326,59 @@ function renderRun(run, parentComputed, engine, key) {
 
 // ---- elements ---------------------------------------------------------------------------------------
 
+// ---- margins ----------------------------------------------------------------------------------------
+
+/**
+ * On the web, vertical margins in block flow don't add up: between two blocks the larger one
+ * counts, and a block's first (or last) child's goes outside it when no border or padding is in
+ * the way. React Native adds them all, so the renderer works out what each block's comes to.
+ */
+const isBlock = (display) => display === 'block' || display === 'list-item';
+
+const marginOf = (computed, engine, side) => {
+  const margin = viewStyle(computed, engine)[side === 'top' ? 'marginTop' : 'marginBottom'];
+  return typeof margin === 'number' ? margin : 0;
+};
+
+/** Whether a block's first (last) child's margin goes outside it. */
+function letsMarginThrough(node, computed, engine, side) {
+  if (!isBlock(displayOf(computed)) || node.localName === 'button' || node.localName === 'dialog' || node.localName === 'fieldset') return false;
+  if (listMarks(node, computed)) return false;
+  const style = viewStyle(computed, engine);
+  if (style.position === 'absolute' || style.overflow) return false;
+  if (side === 'bottom' && (style.height !== undefined || style.minHeight)) return false;
+  return side === 'top' ? !style.paddingTop && !style.borderTopWidth : !style.paddingBottom && !style.borderBottomWidth;
+}
+
+/** The margin above (below) a block, with the child's that goes through it. */
+function outerMargin(node, computed, engine, side) {
+  const own = marginOf(computed, engine, side);
+  if (!letsMarginThrough(node, computed, engine, side)) return own;
+  const items = itemsOf(engine, node, computed).filter((item) => !(item.kind === 'run' && isBlankRun(item)) && !outOfFlow(item));
+  const edge = side === 'top' ? items[0] : items[items.length - 1];
+  return edge?.kind === 'element' && !edge.inline ? collapsed(own, outerMargin(edge.node, edge.computed, engine, side)) : own;
+}
+
+const collapsed = (a, b) => (a >= 0 && b >= 0 ? Math.max(a, b) : a < 0 && b < 0 ? Math.min(a, b) : a + b);
+
+const outOfFlow = (item) => item.kind === 'element' && /^(absolute|fixed)$/.test(item.computed.values.get('position') ?? '');
+
 /** Draw `element`'s content: runs and child views, laid out by its display. */
-function renderContent(element, computed, engine, viewStyleOfParent) {
-  const items = itemsOf(engine, element, computed);
+function renderContent(element, computed, engine, through = {}) {
+  const items = itemsOf(engine, element, computed).slice();
   const display = displayOf(computed);
   const isFlex = display === 'flex' || display === 'inline-flex';
   const isGrid = display === 'grid' || display === 'inline-grid';
+  if ((isFlex || isGrid) && items.some((item) => orderOf(item))) items.sort((a, b) => orderOf(a) - orderOf(b));
   const out = [];
   // Block flow: inline items sit on lines; a line with inline boxes (badges, inputs) wraps in a row.
   let line = [];
+  const flows = isBlock(display);
+  let above = null; // the bottom margin of the block just above, in block flow
+  let last = null;
   const flushLine = () => {
     if (!line.length) return;
+    if (!line.every((item) => item.kind === 'run' && isBlankRun(item))) above = null;
     const hasBoxes = line.some((item) => item.kind === 'element' || item.kind === 'pseudo');
     if (!hasBoxes) {
       for (const item of line) out.push(renderRun(item, computed, engine, `run-${keyOf(item.nodes[0].node)}`));
@@ -354,9 +403,22 @@ function renderContent(element, computed, engine, viewStyleOfParent) {
     if (!isFlex && !isGrid && item.inline) { line.push(item); continue; }
     flushLine();
     if (item.kind === 'pseudo') { out.push(h(PseudoView, { key: `${keyOf(item.pseudo.element)}-${item.pseudo.which}`, pseudo: item.pseudo, flexItem: isFlex || isGrid })); continue; }
-    out.push(h(NodeView, { key: keyOf(item.node), node: item.node, parentComputed: computed.forChildren ?? computed }));
+    const props = { key: keyOf(item.node), node: item.node, parentComputed: computed.forChildren ?? computed };
+    if (flows && !outOfFlow(item)) {
+      const top = outerMargin(item.node, item.computed, engine, 'top');
+      const bottom = outerMargin(item.node, item.computed, engine, 'bottom');
+      // The first block's top margin is the element's own where it goes through; another's is
+      // what it adds to the one above it.
+      props.marginTop = above === null ? (out.length || !through.top ? top : 0) : collapsed(above, top) - above;
+      props.marginBottom = bottom;
+      above = bottom;
+      last = { props, at: out.length };
+    }
+    out.push(h(NodeView, props));
   }
   flushLine();
+  // So is the last one's bottom margin.
+  if (last && last.at === out.length - 1 && through.bottom) out[last.at] = h(NodeView, { ...last.props, marginBottom: 0 });
   const rendered = out.filter(Boolean);
   if (isGrid) {
     const areas = gridAreas(computed);
@@ -366,6 +428,8 @@ function renderContent(element, computed, engine, viewStyleOfParent) {
   }
   return rendered;
 }
+
+const orderOf = (item) => (item.kind === 'run' ? 0 : Number(item.computed.values.get('order')) || 0);
 
 /** `grid-template-areas` as rows of area names (`.` for an empty cell), or null. */
 function gridAreas(computed) {
@@ -400,39 +464,56 @@ function areaRows(rendered, items, areas, computed, engine) {
       // An area across several rows is drawn in its first.
       const child = name !== '.' && !placed.has(name) ? byArea.get(name) : null;
       if (child) placed.add(name);
-      cells.push(h(View, { key: `${r}-${c}`, style: size }, child ?? null));
+      cells.push(h(View, { key: `${r}-${c}`, style: { position: 'static', ...size } }, child ?? null));
       c += span - 1;
     }
-    return h(View, { key: `area-row-${r}`, style: { flexDirection: 'row', columnGap: style.columnGap ?? 0 } }, ...cells);
+    return h(View, { key: `area-row-${r}`, style: { position: 'static', flexDirection: 'row', columnGap: style.columnGap ?? 0 } }, ...cells);
   });
   return [...rows, ...rest];
 }
 
 function gridRows(rendered, items, columns, computed, engine) {
+  return [h(GridRows, { key: 'rows', rendered, spans: items.map((item) => spanOf(item, columns.length)), columns, computed, engine })];
+}
+
+/**
+ * A grid's rows. Each is laid out by itself, so a column as wide as its content (`auto`,
+ * `max-content`) is measured: every row's is made as wide as the widest.
+ */
+function GridRows({ rendered, spans, columns, computed, engine }) {
   const style = viewStyle(computed, engine);
+  const [widths, setWidths] = React.useState({});
   const rows = [];
   let row = [];
   let used = 0;
+  const several = spans.reduce((sum, span) => sum + span, 0) > columns.length;
   const flush = () => {
     if (!row.length) return;
-    rows.push(h(View, { key: `row-${rows.length}`, style: { flexDirection: 'row', columnGap: style.columnGap ?? 0, alignItems: style.alignItems ?? 'stretch' } }, ...row));
+    rows.push(h(View, { key: `row-${rows.length}`, style: { position: 'static', flexDirection: 'row', columnGap: style.columnGap ?? 0, alignItems: style.alignItems ?? 'stretch' } }, ...row));
     row = [];
     used = 0;
   };
   rendered.forEach((child, index) => {
-    const item = items[index];
-    const span = spanOf(item, columns.length);
+    const span = spans[index] ?? 1;
     if (used + span > columns.length) flush();
     const tracks = columns.slice(used, used + span);
     const fr = tracks.reduce((sum, t) => sum + (t.fr ?? 0), 0);
     const fixed = tracks.reduce((sum, t) => sum + (t.px ?? 0), 0);
-    const cell = fr ? { flexGrow: fr, flexShrink: 1, flexBasis: 0, minWidth: 0 } : fixed ? { width: fixed } : { flexShrink: 0 };
-    row.push(h(View, { key: `cell-${index}`, style: cell }, child));
+    const column = used;
+    const auto = !fr && !fixed;
+    const cell = fr ? { flexGrow: fr, flexShrink: 1, flexBasis: 0, minWidth: 0 } : fixed ? { width: fixed } : { flexShrink: tracks[0]?.max ? 0 : 1, ...(widths[column] ? { minWidth: widths[column] } : {}) };
+    const measured = auto && span === 1 && several ? {
+      onLayout: (event) => {
+        const width = Math.ceil(event.nativeEvent.layout.width);
+        setWidths((was) => (width > (was[column] ?? 0) ? { ...was, [column]: width } : was));
+      },
+    } : null;
+    row.push(h(View, { key: `cell-${index}`, style: { position: 'static', ...cell }, ...measured }, child));
     used += span;
     if (used >= columns.length) flush();
   });
   flush();
-  return rows;
+  return h(React.Fragment, null, ...rows);
 }
 
 function spanOf(item, total) {
@@ -477,7 +558,7 @@ function PseudoView({ pseudo, flexItem }) {
 }
 
 /** One element, as the view its tag and computed style call for. */
-export const NodeView = React.memo(function NodeView({ node, parentComputed, inFixedLayer = false, inSticky = false }) {
+export const NodeView = React.memo(function NodeView({ node, parentComputed, inFixedLayer = false, inSticky = false, marginTop, marginBottom }) {
   const context = React.useContext(RenderContext);
   const { engine } = context;
   useNode(node);
@@ -506,6 +587,7 @@ export const NodeView = React.memo(function NodeView({ node, parentComputed, inF
   // A flex item no narrower than its longest word (the web's `min-width: auto`): one that is a
   // single word doesn't shrink at all.
   if (flexItem && !computed.values.has('flex-shrink') && !/\s/.test(node.textContent.trim()) && node.textContent.length < 40) style.flexShrink = 0;
+  if (marginTop !== undefined) { if (marginTop || style.marginTop) style.marginTop = marginTop; if (marginBottom || style.marginBottom) style.marginBottom = marginBottom; }
   const tag = node.localName;
   const a11y = accessibility(node);
   switch (tag) {
@@ -519,9 +601,8 @@ export const NodeView = React.memo(function NodeView({ node, parentComputed, inF
     case 'dialog': return h(DialogView, { node, computed, style, engine });
     default: break;
   }
-  if (style.flexDirection === 'column' && !style.alignItems) {
-    // Block flow: children fill the width (the web's block behaviour); inline-blocks shrink (their own alignSelf).
-  }
+  // A button's words are in its middle, however tall it is.
+  if (tag === 'button' && !/flex|grid/.test(displayOf(computed))) style.justifyContent ??= 'center';
   // A query container is measured: its container queries were matched against an estimate of
   // its width, and its content is styled again if the laid-out width tells otherwise.
   const container = computed.values.get('container-type');
@@ -539,7 +620,8 @@ export const NodeView = React.memo(function NodeView({ node, parentComputed, inF
       }
     }
   } : undefined;
-  const content = renderContent(node, computed, engine);
+  const through = marginTop === undefined ? undefined : { top: letsMarginThrough(node, computed, engine, 'top'), bottom: letsMarginThrough(node, computed, engine, 'bottom') };
+  const content = renderContent(node, computed, engine, through);
   const children = listMarker(node, computed, engine, content);
   const scrolls = scrollDirection(computed);
   const clickable = tag === 'button' || tag === 'summary' || (tag === 'a' && node.hasAttribute('href')) || tag === 'label' || node._listeners?.get('click')?.length || node.getAttribute('role') === 'button';
@@ -552,7 +634,8 @@ export const NodeView = React.memo(function NodeView({ node, parentComputed, inF
       onPress: () => node.click(),
       disabled,
       ...a11y,
-      accessibilityRole: tag === 'a' ? 'link' : 'button',
+      // (A label's tap goes to its field: it isn't a button of its own to a screen reader.)
+      accessibilityRole: tag === 'a' ? 'link' : tag === 'label' ? undefined : 'button',
       accessibilityState: { disabled, expanded: node.getAttribute('aria-expanded') === null ? undefined : node.getAttribute('aria-expanded') === 'true', selected: node.getAttribute('aria-selected') === 'true' || node.getAttribute('aria-current') === 'page' },
     }, ...children);
   }
@@ -629,10 +712,16 @@ function accessibility(node) {
   return out;
 }
 
+const listMarks = (node, computed) => (node.localName === 'li' || node.localName === 'summary') && displayOf(computed) === 'list-item' && computed.values.get('list-style-type') !== 'none';
+
 function listMarker(node, computed, engine, content) {
-  if (node.localName !== 'li' || displayOf(computed) !== 'list-item') return content;
+  if (!listMarks(node, computed)) return content;
   const type = computed.values.get('list-style-type') ?? 'disc';
-  if (type === 'none') return content;
+  if (node.localName === 'summary') {
+    return [h(View, { key: 'li', style: styles.listItem },
+      h(Text, { style: [textStyle(computed, engine), { width: computed.fontSize * 1.1, fontSize: computed.fontSize * 0.65 }], accessibilityElementsHidden: true, importantForAccessibility: 'no' }, type === 'disclosure-open' ? '▼' : '▶'),
+      h(View, { style: styles.listBody }, ...content))];
+  }
   const list = node.parentNode;
   const index = list ? list.children.filter((c) => c.localName === 'li').indexOf(node) + 1 : 1;
   const marker = type === 'decimal' ? `${index}.` : type === 'circle' ? '◦' : type === 'square' ? '▪' : '•';
@@ -643,11 +732,15 @@ function listMarker(node, computed, engine, content) {
 
 // ---- controls ----------------------------------------------------------------------------------------
 
+// (`inputmode` says which keyboard, whatever the type; a number's is the one with a point.)
+const INPUT_MODES = { decimal: 'decimal-pad', numeric: 'number-pad', tel: 'phone-pad', email: 'email-address', url: 'url', search: 'web-search' };
 const KEYBOARDS = { email: 'email-address', number: 'numeric', tel: 'phone-pad', url: 'url', search: 'web-search' };
 
 function InputView({ node, computed, style, engine, multiline }) {
   const context = React.useContext(RenderContext);
   const ref = React.useRef(null);
+  const boxRef = React.useRef(null);
+  node._viewRef = boxRef; // what's scrolled to when it gets the focus
   React.useEffect(() => {
     context.inputs.set(node, ref);
     return () => context.inputs.delete(node);
@@ -682,14 +775,19 @@ function InputView({ node, computed, style, engine, multiline }) {
   }
   const text = textStyle(computed, engine);
   const placeholderColor = 'rgba(113, 113, 122, 0.9)';
-  return h(TextInput, {
+  // The box is a view around the field. Android's field forgets its padding when its border or
+  // shadow changes (the ring it gets on focus), so it draws neither.
+  const box = { ...style };
+  const padding = { paddingTop: 0, paddingRight: 0, paddingBottom: 0, paddingLeft: 0, ...pick(style, ['padding']) };
+  for (const key of Object.keys(box)) if (key.startsWith('padding')) delete box[key];
+  return h(View, { ref: boxRef, style: [box, disabled ? { opacity: 0.6 } : null] }, h(TextInput, {
     ref,
     value: node.value,
     placeholder: node.getAttribute('placeholder') ?? undefined,
     placeholderTextColor: placeholderColor,
     editable: !disabled && !node.hasAttribute('readonly'),
     secureTextEntry: type === 'password',
-    keyboardType: KEYBOARDS[type] ?? 'default',
+    keyboardType: INPUT_MODES[node.getAttribute('inputmode')] ?? KEYBOARDS[type] ?? 'default',
     autoCapitalize: type === 'email' || type === 'url' || type === 'password' || node.getAttribute('autocapitalize') === 'none' ? 'none' : 'sentences',
     autoCorrect: !(type === 'email' || type === 'url' || type === 'password'),
     autoComplete: node.getAttribute('autocomplete') === 'one-time-code' ? 'sms-otp' : undefined,
@@ -699,15 +797,15 @@ function InputView({ node, computed, style, engine, multiline }) {
     textAlignVertical: multiline ? 'top' : 'center',
     accessibilityLabel: node.getAttribute('aria-label') ?? node.labels?.[0]?.textContent?.trim() ?? undefined,
     testID: node.getAttribute('id') ?? node.getAttribute('name') ?? undefined,
-    style: [style, text, multiline ? { minHeight: (Number(node.getAttribute('rows') ?? 3)) * computed.fontSize * 1.4 } : null, disabled ? { opacity: 0.6 } : null],
+    style: [text, padding, { flexGrow: 1 }, multiline ? { minHeight: (Number(node.getAttribute('rows') ?? 3)) * computed.fontSize * 1.4 } : null],
     onChangeText: (value) => {
       node.value = value;
       node.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertText', data: value }));
     },
-    onFocus: () => { node._valueAtFocus = node.value; setFocus(node.ownerDocument, node); },
+    onFocus: () => { node._valueAtFocus = node.value; setFocus(node.ownerDocument, node, { fromView: true }); context.scroll?.show(node, { animated: true, align: 'nearest' }); },
     onBlur: () => {
       if (node._valueAtFocus !== node.value) node.dispatchEvent(new Event('change', { bubbles: true }));
-      if (node.ownerDocument._activeElement === node) setFocus(node.ownerDocument, null);
+      if (node.ownerDocument._activeElement === node) setFocus(node.ownerDocument, null, { fromView: true });
     },
     onSubmitEditing: multiline ? undefined : () => {
       const proceed = node.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true, composed: true }));
@@ -716,7 +814,7 @@ function InputView({ node, computed, style, engine, multiline }) {
     },
     returnKeyType: node.form ? 'go' : 'done',
     blurOnSubmit: true,
-  });
+  }));
 }
 
 /** Enter in a field submits its form: through its default button if it has one. */
@@ -745,7 +843,8 @@ function SelectView({ node, computed, style, engine }) {
   return h(React.Fragment, null,
     h(Pressable, { onPress: () => setOpen(true), disabled, style: [style, { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, disabled ? { opacity: 0.6 } : null], accessibilityRole: 'combobox', testID: node.getAttribute('id') ?? node.getAttribute('name') ?? undefined },
       h(Text, { style: [text, { flexShrink: 1 }], numberOfLines: 1 }, selected?.text ?? ''),
-      h(Text, { style: [text, { marginLeft: 8, opacity: 0.6 }] }, '▾')),
+      // (`appearance: none`: the page draws an arrow of its own.)
+      computed.values.get('appearance') === 'none' || computed.values.get('-webkit-appearance') === 'none' ? null : h(Text, { style: [text, { marginLeft: 8, opacity: 0.6 }] }, '▾')),
     open && h(Modal, { visible: true, transparent: true, animationType: 'fade', onRequestClose: () => setOpen(false) },
       h(Pressable, { style: styles.backdrop, onPress: () => setOpen(false) },
         h(View, { style: styles.sheet },
@@ -789,7 +888,73 @@ function DialogView({ node, computed, style, engine }) {
   return h(Modal, { visible: true, transparent: true, animationType: 'fade', onRequestClose: () => (node.requestClose ? node.requestClose() : node.close()) },
     h(View, { style: styles.backdrop },
       h(ScrollView, { contentContainerStyle: styles.dialogScroll, keyboardShouldPersistTaps: 'handled' },
-        h(View, { style: [box, { alignSelf: 'stretch', marginHorizontal: 16 }] }, ...content))));
+        h(View, { style: [box, { margin: 0, marginTop: 0, marginRight: 0, marginBottom: 0, marginLeft: 0, maxWidth: '100%', alignSelf: box.width === undefined ? 'stretch' : 'center' }] }, ...content))));
+}
+
+// ---- scrolling --------------------------------------------------------------------------------------
+
+/** The native view a node is drawn by: its own, or the nearest one around it (text in a line). */
+function viewOf(node) {
+  for (let at = node; at; at = at.parentNode ?? at.host) if (at._viewRef?.current) return at._viewRef.current;
+  return null;
+}
+
+/**
+ * The page's scrolling: its offset (for sticky elements), and going somewhere in it — a place, an
+ * element, or where a page just shown belongs.
+ */
+function pageScroller() {
+  const sizeListeners = new Set();
+  let landing = null; // where a page just shown is going, until it's laid out that far
+  let timers = [];
+  const self = {
+    y: new Animated.Value(0),
+    at: 0, // the offset now
+    height: 0, // how much of the page shows
+    covered: 0, // and how much of that the keyboard covers
+    frame: { current: null },
+    view: { current: null },
+    content: { current: null },
+    onContentSize(listener) { sizeListeners.add(listener); return () => sizeListeners.delete(listener); },
+    contentSized() { for (const listener of sizeListeners) listener(); arrive(); },
+    to(y, animated = false) {
+      self.view.current?.scrollTo?.({ y: Math.max(0, y), animated });
+      if (!animated) self.at = Math.max(0, y);
+    },
+    /** Scroll to an element: to the top, or ('nearest') only as far as it takes to see it. */
+    show(node, { animated = false, align = 'start' } = {}) {
+      const view = viewOf(node);
+      if (!view?.measureLayout || !self.content.current) return;
+      view.measureLayout(self.content.current, (x, y, width, height) => {
+        // (At the top when the page hasn't been laid out yet.)
+        if (align === 'start' || !self.height) return self.to(y - 8, animated);
+        // Clear of the edges by a little; an element too tall to see whole, from its top.
+        const room = self.height - self.covered;
+        if (align === 'center' && height <= room) self.to(y - (room - height) / 2, animated);
+        else if (y + height + 24 > self.at + room && height + 48 <= room) self.to(y + height + 24 - room, animated);
+        else if (y - 24 < self.at || y > self.at + room) self.to(y - 24, animated);
+        return undefined;
+      }, () => {});
+    },
+    /** A page has been shown: go to `y`, or to `node`. What's far down it is laid out in a moment. */
+    land({ y = 0, node = null }) {
+      self.settle();
+      if (!node && !y) return self.to(0);
+      self.to(node ? 0 : y);
+      landing = { y, node };
+      timers = [0, 120, 400, 900].map((delay) => setTimeout(arrive, delay));
+      timers.push(setTimeout(self.settle, 1000));
+      return undefined;
+    },
+    /** Stop going there (it's reached, or the person scrolls). */
+    settle() { landing = null; for (const timer of timers) clearTimeout(timer); timers = []; },
+  };
+  function arrive() {
+    if (!landing) return;
+    if (landing.node) self.show(landing.node);
+    else self.to(landing.y);
+  }
+  return self;
 }
 
 // ---- the root ------------------------------------------------------------------------------------------
@@ -847,17 +1012,31 @@ export function DocumentView({ document, engine, node = document.body, scroll = 
     return () => { document._onFocus = null; engine.onSheetsChanged = null; };
   }, [document, engine]);
   watchSheets(document, engine);
-  // The page's scroll offset, for sticky elements, and the scrolled content they're measured against.
-  const scrollState = React.useMemo(() => {
-    const sizeListeners = new Set();
-    return {
-      y: new Animated.Value(0),
-      content: { current: null },
-      onContentSize(listener) { sizeListeners.add(listener); return () => sizeListeners.delete(listener); },
-      contentSized() { for (const listener of sizeListeners) listener(); },
-    };
-  }, []);
-  const onScroll = React.useMemo(() => Animated.event([{ nativeEvent: { contentOffset: { y: scrollState.y } } }], { useNativeDriver: true }), [scrollState]);
+  const scrollState = React.useMemo(pageScroller, []);
+  const onScroll = React.useMemo(() => Animated.event([{ nativeEvent: { contentOffset: { y: scrollState.y } } }], {
+    useNativeDriver: true, listener: (event) => { scrollState.at = event.nativeEvent.contentOffset.y; },
+  }), [scrollState]);
+  React.useEffect(() => {
+    if (!scroll) return undefined;
+    document._scroller = scrollState;
+    if (document._landing) { scrollState.land(document._landing); document._landing = null; }
+    return () => { if (document._scroller === scrollState) document._scroller = null; };
+  }, [document, scroll, scrollState]);
+  // The keyboard covers the bottom of the page: that much less of it shows, and the field being
+  // typed in is brought above it.
+  const [covered, setCovered] = React.useState(0);
+  React.useEffect(() => {
+    const shown = Keyboard.addListener('keyboardDidShow', ({ endCoordinates }) => {
+      scrollState.frame.current?.measureInWindow((x, y, width, height) => {
+        scrollState.covered = Math.max(0, y + height - endCoordinates.screenY);
+        setCovered(scrollState.covered);
+        const field = document._activeElement;
+        if (field) setTimeout(() => scrollState.show(field, { animated: true, align: 'nearest' }), 50);
+      });
+    });
+    const hidden = Keyboard.addListener('keyboardDidHide', () => { scrollState.covered = 0; setCovered(0); });
+    return () => { shown.remove(); hidden.remove(); };
+  }, [document, scrollState]);
   const value = React.useMemo(() => ({ engine, document, inputs, fixed, scroll: scroll ? scrollState : null }), [engine, document, inputs, fixed, scroll, scrollState]);
   const rootComputed = computedOf(engine, document.documentElement, null);
   const bodyComputed = node === document.body ? computedOf(engine, document.body, rootComputed) : null;
@@ -866,14 +1045,15 @@ export function DocumentView({ document, engine, node = document.body, scroll = 
     : h(NodeView, { node, parentComputed: computedOf(engine, node.parentNode, null) });
   const background = bodyComputed ? viewStyle(bodyComputed, engine).backgroundColor ?? viewStyle(rootComputed, engine).backgroundColor : undefined;
   return h(RenderContext.Provider, { value },
-    h(View, { style: [{ flex: 1, backgroundColor: background }, style] },
+    h(View, { style: [{ flex: 1, backgroundColor: background }, style] }, h(View, { ref: scrollState.frame, collapsable: false, style: { flex: 1 } },
       scroll
         ? h(Animated.ScrollView, {
-          style: { flex: 1 }, keyboardShouldPersistTaps: 'handled', contentInsetAdjustmentBehavior: 'automatic',
+          ref: scrollState.view, onLayout: (event) => { scrollState.height = event.nativeEvent.layout.height; }, onScrollBeginDrag: () => scrollState.settle(),
+          style: { flex: 1, marginBottom: covered }, keyboardShouldPersistTaps: 'handled', contentInsetAdjustmentBehavior: 'automatic',
           onScroll, scrollEventThrottle: 16, onContentSizeChange: () => scrollState.contentSized(),
         }, h(View, { ref: scrollState.content, collapsable: false }, tree))
         : tree,
-      h(FixedLayer)));
+      h(FixedLayer))));
 }
 
 // document.adoptedStyleSheets is assigned as components define themselves; notice each new sheet.
@@ -897,10 +1077,10 @@ function watchSheets(document, latest) {
 
 const styles = StyleSheet.create({
   pressed: { opacity: 0.7 },
-  line: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 4 },
-  listItem: { flexDirection: 'row', alignItems: 'flex-start' },
+  line: { position: 'static', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 4 },
+  listItem: { position: 'static', flexDirection: 'row', alignItems: 'flex-start' },
   marker: { width: 22 },
-  listBody: { flex: 1 },
+  listBody: { position: 'static', flex: 1 },
   backdrop: { flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.45)', justifyContent: 'center', padding: 16 },
   sheet: { backgroundColor: '#fff', borderRadius: 12, paddingVertical: 8, overflow: 'hidden' },
   option: { paddingVertical: 12, paddingHorizontal: 16 },

@@ -140,7 +140,8 @@ export function renderSvg(element, { engine, computed, style = {}, tint, compute
   height ??= box?.[3] ?? 24;
   const sized = { ...style, width, height };
   if (!library) return h(View, { style: sized, ...a11y });
-  const paint = paintOf(element, computed, null, tint);
+  // (A mask's shapes are filled, black, unless they say otherwise: that's the part that shows.)
+  const paint = paintOf(element, computed, tint ? { fill: 'black' } : null, tint);
   return h(library.Svg ?? library.default, {
     ...a11y,
     width, height,

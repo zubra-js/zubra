@@ -7,6 +7,9 @@
 
 /** Replace every var(--name, fallback) in `value` with the custom property's value. */
 export function substituteVars(value, custom, depth = 0) {
+  // env(safe-area-inset-bottom) and the like: the app keeps its pages clear of the phone's own
+  // bars, so there's nothing left to inset.
+  if (value.includes('env(')) value = value.replace(/env\(\s*[\w-]+(?:\s+\d+)*\s*(?:,((?:[^()]|\([^()]*\))*))?\)/g, '0px');
   if (!value.includes('var(') || depth > 20) return value;
   let out = '';
   let i = 0;

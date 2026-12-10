@@ -5,7 +5,9 @@ import React from 'react';
 const host = (name) => {
   const Component = React.forwardRef(function Host(props, ref) {
     React.useImperativeHandle(ref, () => ({
-      focus() { Component.focused = props; }, blur() {}, isFocused: () => false,
+      focus() { Component.focused = props; Component.calls.push(['focus', props.testID]); }, blur() { Component.calls.push(['blur', props.testID]); }, isFocused: () => false,
+      scrollTo(to) { Component.calls.push(['scrollTo', to.y]); },
+      measureInWindow(done) { done(0, 24, 390, 800); },
       // Tests lay views out with View.layoutOf(props) → { y, height }.
       measureLayout(relative, done) { const box = layoutOf(props); done(0, box.y, 390, box.height); },
     }), [props]);
@@ -14,6 +16,7 @@ const host = (name) => {
     return React.createElement(name, { ...rest, style }, children);
   });
   Component.displayName = name;
+  Component.calls = []; // what was asked of its views
   return Component;
 };
 
@@ -34,6 +37,11 @@ export const Dimensions = { get: () => ({ width: 390, height: 844, scale: 2, fon
 export const useWindowDimensions = () => ({ width: 390, height: 844, scale: 2, fontScale: 1 });
 export const useColorScheme = () => 'light';
 export const BackHandler = { addEventListener: () => ({ remove() {} }) };
+export const Keyboard = {
+  listeners: {},
+  addListener(name, fn) { (Keyboard.listeners[name] ??= new Set()).add(fn); return { remove: () => Keyboard.listeners[name].delete(fn) }; },
+  emit(name, event) { for (const fn of Keyboard.listeners[name] ?? []) fn(event); },
+};
 export const Linking = { opened: [], openURL(url) { this.opened.push(url); return Promise.resolve(); } };
 export const Appearance = { getColorScheme: () => 'light' };
 export const I18nManager = { isRTL: false };
@@ -53,5 +61,5 @@ export const Animated = {
   Value: AnimatedValue,
   View: host('Animated.View'),
   ScrollView: host('Animated.ScrollView'),
-  event: (mapping, config) => Object.assign(() => {}, { mapping, config }),
+  event: (mapping, config) => Object.assign((event) => config?.listener?.(event), { mapping, config }),
 };
