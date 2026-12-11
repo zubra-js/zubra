@@ -14,7 +14,7 @@ import { useSvgLibrary } from '../src/react-native/svg.js';
 import svgLibrary from 'react-native-svg';
 
 const flat = (style) => [].concat(typeof style === 'function' ? style({ pressed: false }) : style).flat(Infinity).filter(Boolean).reduce((a, s) => ({ ...a, ...s }), {});
-const textOf = (instance) => (typeof instance === 'string' ? instance : (instance.children ?? []).map(textOf).join(''));
+const textOf = (instance) => (typeof instance === 'string' ? instance.replace('\u200a', '') : (instance.children ?? []).map(textOf).join(''));
 
 async function draw(css, html) {
   const sheet = document.createElement('style');

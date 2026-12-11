@@ -88,7 +88,7 @@ export function length(value, context) {
       case 'px': return n;
       case 'rem': return n * (context.rootFontSize ?? 16);
       case 'em': return n * (context.fontSize ?? 16);
-      case 'ch': return n * (context.fontSize ?? 16) * 0.5;
+      case 'ch': return n * (context.fontSize ?? 16) * 0.5625; // (a "0" in the phone's own font)
       case 'ex': return n * (context.fontSize ?? 16) * 0.5;
       case 'lh': return n * (context.fontSize ?? 16) * 1.2;
       case '%': return context.percentOf !== undefined ? (n / 100) * context.percentOf : `${n}%`;

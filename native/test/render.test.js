@@ -37,7 +37,7 @@ function mount(tag, props = {}) {
 const flat = (style) => [].concat(style).flat(Infinity).filter(Boolean).reduce((a, s) => ({ ...a, ...s }), {});
 
 const textOf = (instance) => {
-  if (typeof instance === 'string') return instance;
+  if (typeof instance === 'string') return instance.replace('\u200a', '');
   return (instance.children ?? []).map(textOf).join('');
 };
 

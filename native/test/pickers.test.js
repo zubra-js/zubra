@@ -8,7 +8,7 @@ import { usePickerLibraries, formatDateValue, parseDateValue } from '../src/reac
 import { StyleEngine } from '../src/style/index.js';
 import { formEntries } from '../src/dom/nodes.js';
 
-const textOf = (instance) => (typeof instance === 'string' ? instance : (instance.children ?? []).map(textOf).join(''));
+const textOf = (instance) => (typeof instance === 'string' ? instance.replace('\u200a', '') : (instance.children ?? []).map(textOf).join(''));
 
 // Stand-ins for the phone's pickers.
 const DatePicker = (props) => React.createElement('DateTimePicker', props);
