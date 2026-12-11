@@ -527,29 +527,40 @@ function areaRows(rendered, items, areas, computed, engine) {
 }
 
 function gridRows(rendered, items, columns, computed, engine) {
-  return [h(GridRows, { key: 'rows', rendered, spans: items.map((item) => spanOf(item, columns.length)), columns, computed, engine })];
+  return [h(GridRows, { key: 'rows', rendered, places: items.map((item) => placeOf(item, columns.length)), columns, computed, engine })];
 }
 
 /**
  * A grid's rows. Each is laid out by itself, so a column as wide as its content (`auto`,
  * `max-content`) is measured: every row's is made as wide as the widest.
  */
-function GridRows({ rendered, spans, columns, computed, engine }) {
+function GridRows({ rendered, places, columns, computed, engine }) {
   const style = viewStyle(computed, engine);
   const [widths, setWidths] = React.useState({});
   const rows = [];
   let row = [];
   let used = 0;
-  const several = spans.reduce((sum, span) => sum + span, 0) > columns.length;
-  const flush = () => {
+  const several = places.reduce((sum, { span }) => sum + span, 0) > columns.length;
+  // A column with nothing in it keeps its width.
+  const empty = (to) => {
+    for (; used < to; used++) {
+      const { fr, px } = columns[used];
+      row.push(h(View, { key: `empty-${used}`, style: { position: 'static', ...(fr ? { flexGrow: fr, flexShrink: 1, flexBasis: 0, minWidth: 0 } : { width: px ?? widths[used] ?? columns[used].min ?? 0 }) } }));
+    }
+  };
+  const flush = (last) => {
     if (!row.length) return;
+    // (A grid of one short row is left to fill the width: `auto-fit` has it so.)
+    if (rows.length || !last) empty(columns.length);
     rows.push(h(View, { key: `row-${rows.length}`, style: { position: 'static', flexDirection: 'row', columnGap: style.columnGap ?? 0, alignItems: style.alignItems ?? 'stretch' } }, ...row));
     row = [];
     used = 0;
   };
   rendered.forEach((child, index) => {
-    const span = spans[index] ?? 1;
-    if (used + span > columns.length) flush();
+    const { start, span } = places[index] ?? { start: null, span: 1 };
+    // In the column it names, or the next free one; in the next row when there's no room in this.
+    if (start === null ? used + span > columns.length : start < used) flush();
+    if (start !== null) empty(start);
     const tracks = columns.slice(used, used + span);
     const fr = tracks.reduce((sum, t) => sum + (t.fr ?? 0), 0);
     const fixed = tracks.reduce((sum, t) => sum + (t.px ?? 0), 0);
@@ -568,8 +579,17 @@ function GridRows({ rendered, spans, columns, computed, engine }) {
     used += span;
     if (used >= columns.length) flush();
   });
-  flush();
+  flush(true);
   return h(React.Fragment, null, ...rows);
+}
+
+/** Where a grid item goes: the column it names (from 0), or null for the next free one, and how many it takes. */
+function placeOf(item, total) {
+  const values = item?.computed?.values;
+  const span = spanOf(item, total);
+  const line = /^\s*(\d+)\s*(\/|$)/.exec(values?.get('grid-column') ?? values?.get('grid-column-start') ?? '');
+  if (!line) return { start: null, span };
+  return { start: Math.min(total, Math.max(1, Number(line[1]))) - 1, span };
 }
 
 function spanOf(item, total) {
