@@ -1,0 +1,88 @@
+{
+  "name": "@zubra/native",
+  "version": "6.0.6",
+  "description": "Zubra components as native Android and iOS views: the compiler's output runs on @zubra/runtime against a native DOM, drawn with React Native",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.js",
+    "./dom": "./src/dom/index.js",
+    "./install": "./src/install.js",
+    "./style": "./src/style/index.js",
+    "./metro": "./metro/index.cjs",
+    "./metro/transformer": "./metro/transformer.cjs",
+    "./storage": "./src/storage.js"
+  },
+  "scripts": {
+    "test": "node --import ./test/support/register.js --test \"test/*.test.js\"",
+    "preview": "node --import ./scripts/preview/register.js scripts/preview/preview.js"
+  },
+  "peerDependencies": {
+    "@zubra/compiler": "^6.0.0",
+    "@zubra/runtime": "^6.0.0",
+    "react": ">=19",
+    "react-native": ">=0.79",
+    "react-native-svg": ">=15",
+    "@react-native-community/datetimepicker": ">=8",
+    "expo-document-picker": ">=13",
+    "expo-image-picker": ">=16",
+    "@react-native-async-storage/async-storage": ">=2",
+    "react-native-safe-area-context": ">=5",
+    "react-native-url-polyfill": ">=2"
+  },
+  "peerDependenciesMeta": {
+    "react-native-svg": {
+      "optional": true
+    },
+    "@react-native-community/datetimepicker": {
+      "optional": true
+    },
+    "expo-document-picker": {
+      "optional": true
+    },
+    "expo-image-picker": {
+      "optional": true
+    },
+    "@react-native-async-storage/async-storage": {
+      "optional": true
+    },
+    "react-native-safe-area-context": {
+      "optional": true
+    },
+    "react-native-url-polyfill": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@zubra/runtime": "file:../runtime",
+    "@zubra/compiler": "file:../compiler",
+    "react": "19.3.1",
+    "react-test-renderer": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-native-web": "0.21.4",
+    "react-native-svg": "15.16.0"
+  },
+  "files": [
+    "src",
+    "metro",
+    "README.md"
+  ],
+  "license": "ISC",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zubra-js/zubra.git",
+    "directory": "native"
+  },
+  "homepage": "https://github.com/zubra-js/zubra/tree/main/native#readme",
+  "bugs": {
+    "url": "https://github.com/zubra-js/zubra/issues"
+  },
+  "keywords": [
+    "zubra",
+    "web components",
+    "custom elements",
+    "react native",
+    "expo",
+    "android",
+    "ios"
+  ]
+}

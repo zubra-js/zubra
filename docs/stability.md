@@ -161,6 +161,20 @@ A sibling: needed only for `'use route'` and `'use layout'` components, in an ap
 | `@zubra/router` | Supported | Plugin job (`router/`, with and without JavaScript in Chromium) | Its tests |
 | `@zubra/router/table` | Experimental | Same | The router itself: the table's rules without files or a compiler |
 
+### `@zubra/native`
+
+A sibling: needed only to run a Zubra app on Android or iOS. New in 6.0 and Experimental throughout: the native DOM, the style engine and the renderer may change in any release while apps find what's missing.
+
+| Entry | Tier | Tested by | Used by |
+|---|---|---|---|
+| `@zubra/native` | Experimental | Native job (`native/`, and the example app's Android bundle run in Node) | The native example (Field HQ), Potomac HQ's phone app |
+| `@zubra/native/dom` | Experimental | Same | `@zubra/native/install`; tests that run components without React Native |
+| `@zubra/native/install` | Experimental | Same | The first import of an app's entry |
+| `@zubra/native/style` | Experimental | Same | The renderer; previews |
+| `@zubra/native/storage` | Experimental | Same | `createApp`'s `storage` option; a `@zubra/sync` store kept on the phone |
+| `@zubra/native/metro` | Experimental | The example app's Android bundle | An app's `metro.config.js` |
+| `@zubra/native/metro/transformer` | Experimental | Same | `@zubra/native/metro` |
+
 ### Tooling packages
 
 | Entry | Tier | Tested by | Used by |

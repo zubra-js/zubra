@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 
 /** The published packages, by folder. A new published package goes here and into the page. */
-export const PACKAGES = ['runtime', 'compiler', 'server', 'plugin', 'actions', 'sync', 'router', 'editors/language-server', 'prettier-plugin', 'create'];
+export const PACKAGES = ['runtime', 'compiler', 'server', 'plugin', 'actions', 'sync', 'router', 'native', 'editors/language-server', 'prettier-plugin', 'create'];
 
 export const TIERS = ['Stable', 'Supported', 'Experimental'];
 
@@ -69,7 +69,7 @@ test('every published entry and command has exactly one tiered row, and every ro
 
 test('every published package in the repository is in PACKAGES', () => {
   // Folders with a package.json that npm could publish, besides examples, templates and the site.
-  const candidates = ['runtime', 'compiler', 'server', 'plugin', 'actions', 'sync', 'editors/language-server', 'editors/vscode', 'editors/devtools', 'prettier-plugin', 'create'];
+  const candidates = ['runtime', 'compiler', 'server', 'plugin', 'actions', 'sync', 'router', 'native', 'editors/language-server', 'editors/vscode', 'editors/devtools', 'prettier-plugin', 'create'];
   for (const folder of candidates) {
     const pkg = readPackage(folder);
     // The VS Code extension is published to the Marketplace, not npm, and has no entries.

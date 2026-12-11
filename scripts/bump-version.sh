@@ -12,11 +12,11 @@ case "$v" in
   # editor extensions on the last release; release.yml doesn't publish them for one.
   *-*) editors= ;;
 esac
-for f in compiler/package.json create/package.json plugin/package.json runtime/package.json server/package.json actions/package.json sync/package.json router/package.json editors/language-server/package.json $editors prettier-plugin/package.json; do
+for f in compiler/package.json create/package.json plugin/package.json runtime/package.json server/package.json actions/package.json sync/package.json router/package.json native/package.json editors/language-server/package.json $editors prettier-plugin/package.json; do
   sed -i -E "0,/\"version\": \"$V\"/s//\"version\": \"$v\"/" "$f"
 done
 sed -i -E "0,/^version = \"$V\"/s//version = \"$v\"/" Cargo.toml
-for f in compiler/package-lock.json plugin/package-lock.json runtime/package-lock.json server/package-lock.json actions/package-lock.json sync/package-lock.json router/package-lock.json prettier-plugin/package-lock.json editors/language-server/package-lock.json; do
+for f in compiler/package-lock.json plugin/package-lock.json runtime/package-lock.json server/package-lock.json actions/package-lock.json sync/package-lock.json router/package-lock.json native/package-lock.json prettier-plugin/package-lock.json editors/language-server/package-lock.json; do
   # the root package appears twice at the top of a lockfile (lines 3 and 9)
   sed -i -E "1,12s/\"version\": \"$V\"/\"version\": \"$v\"/" "$f"
 done
@@ -43,7 +43,7 @@ case "$v" in
   *-*) range="^$v" ;;
   *) range="^$(echo "$v" | sed -E 's/^([0-9]+\.[0-9]+)\..*/\1.0/')" ;;
 esac
-for f in plugin/package.json plugin/package-lock.json server/package.json server/package-lock.json actions/package.json actions/package-lock.json sync/package.json sync/package-lock.json router/package.json router/package-lock.json; do
+for f in plugin/package.json plugin/package-lock.json server/package.json server/package-lock.json actions/package.json actions/package-lock.json sync/package.json sync/package-lock.json router/package.json router/package-lock.json native/package.json native/package-lock.json; do
   sed -i -E "s#(\"@zubra/(compiler|runtime|server)\": \")\^$V\"#\1$range\"#g" "$f"
 done
 # The compiler asks, where a runtime is installed at all, for one no older than itself: a module

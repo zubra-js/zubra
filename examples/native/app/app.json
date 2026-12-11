@@ -1,0 +1,12 @@
+{
+  "expo": {
+    "name": "Field HQ",
+    "slug": "zubra-field-hq",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "android": { "package": "dev.zubra.fieldhq", "usesCleartextTraffic": true },
+    "ios": { "bundleIdentifier": "dev.zubra.fieldhq" },
+    "newArchEnabled": true
+  }
+}

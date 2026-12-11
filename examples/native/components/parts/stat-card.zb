@@ -1,0 +1,23 @@
+<!--
+  One number that matters, with what it counts and a word on how it's going.
+-->
+<script>
+  const toneClass = tone === "good" ? "stat-good" : tone === "bad" ? "stat-bad" : "stat-plain"
+</script>
+<style>
+  :scope { display: block; }
+  .stat { display: flex; flex-direction: column; gap: 0.25rem; padding: 0.9rem 1rem; border: 1px solid var(--border, #e4e4e7); border-radius: var(--radius, 0.75rem); background: var(--card, #fff); }
+  .stat-label { font-size: 0.8rem; font-weight: 600; color: var(--muted-foreground, #71717a); text-transform: uppercase; letter-spacing: 0.04em; }
+  .stat-value { font-size: 1.75rem; font-weight: 750; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .stat-note { align-self: flex-start; padding: 0.1rem 0.5rem; border-radius: 999px; font-size: 0.75rem; font-weight: 700; }
+  .stat-good { background: color-mix(in oklab, var(--success, green) 16%, white); color: color-mix(in oklab, var(--success, green) 60%, black); }
+  .stat-bad { background: color-mix(in oklab, var(--destructive, red) 14%, white); color: color-mix(in oklab, var(--destructive, red) 70%, black); }
+  .stat-plain { background: var(--muted, #f4f4f5); color: var(--muted-foreground, #71717a); }
+</style>
+<stat-card label="" value="" note="" tone="plain">
+  <div class="stat">
+    <span class="stat-label">{label}</span>
+    <span class="stat-value">{value}</span>
+    <span zb-if={note} class="stat-note {toneClass}">{note}</span>
+  </div>
+</stat-card>

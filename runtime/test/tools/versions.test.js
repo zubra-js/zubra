@@ -17,7 +17,7 @@ const prerelease = version.includes('-');
 const range = prerelease ? `^${version}` : `^${version.replace(/^(\d+\.\d+)\..*/, '$1.0')}`;
 
 test('every package has the release version', () => {
-  for (const path of ['compiler', 'create', 'plugin', 'runtime', 'server', 'actions', 'sync', 'router', 'prettier-plugin', 'editors/language-server', 'editors/vscode', 'editors/devtools']) {
+  for (const path of ['compiler', 'create', 'plugin', 'runtime', 'server', 'actions', 'sync', 'router', 'native', 'prettier-plugin', 'editors/language-server', 'editors/vscode', 'editors/devtools']) {
     // A prerelease leaves the VS Code extension on the last release: the Marketplace takes only numbers.
     if (prerelease && (path === 'editors/vscode' || path === 'editors/devtools')) assert.match(json(`${path}/package.json`).version, /^\d+\.\d+\.\d+$/, path);
     else assert.equal(json(`${path}/package.json`).version, version, path);
@@ -40,6 +40,7 @@ test('packages ask for this release of the Zubra packages they use', () => {
     actions: ['@zubra/compiler', '@zubra/server'],
     sync: ['@zubra/runtime'],
     router: ['@zubra/compiler', '@zubra/server'],
+    native: ['@zubra/compiler', '@zubra/runtime'],
   })) {
     const pkg = json(`${path}/package.json`);
     const wanted = { ...pkg.peerDependencies, ...pkg.dependencies };
@@ -95,7 +96,7 @@ test('version bumps keep editor lockfiles in step, including prereleases', () =>
     const end = script.indexOf('# sync installs', start);
     assert.ok(start !== -1 && end !== -1);
     const block = script.slice(start, end);
-    for (const path of ['compiler', 'plugin', 'runtime', 'server', 'actions', 'sync', 'router', 'prettier-plugin', 'editors/language-server', 'editors/vscode']) {
+    for (const path of ['compiler', 'plugin', 'runtime', 'server', 'actions', 'sync', 'router', 'native', 'prettier-plugin', 'editors/language-server', 'editors/vscode']) {
       mkdirSync(join(dir, path), { recursive: true });
       cpSync(join(repo, path, 'package-lock.json'), join(dir, path, 'package-lock.json'));
     }
@@ -143,7 +144,7 @@ test('the 6.0.0 release notes include the release candidate', { skip: version !=
 // npm's trusted publishing and provenance check the package against the repository it was built in:
 // a package whose repository.url doesn't match is refused (as a 404).
 // The packages scripts/publish.mjs publishes.
-const PUBLISHED = ['runtime', 'compiler', 'server', 'plugin', 'editors/language-server', 'create', 'sync', 'actions', 'router'];
+const PUBLISHED = ['runtime', 'compiler', 'server', 'plugin', 'editors/language-server', 'create', 'sync', 'actions', 'router', 'native'];
 
 test('every published package names this repository and its folder', () => {
   for (const path of PUBLISHED) {
