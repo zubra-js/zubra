@@ -125,6 +125,8 @@ The adapters do this for you: `c.get('zubraAction')` (Hono), `res.locals.zubraAc
 
 Only that page reads it: `result()` on any other path answers `null` and leaves the cookie for the page it's meant for. On HTTPS the cookie is `__Host-zb_result` and `Secure`, so a sibling subdomain or a plain-HTTP response can't plant a result of its own; on plain HTTP (local development) it's `__zb_result`. Over HTTPS only `__Host-zb_result` is read. Behind a proxy that ends TLS, requests reach the app as http: pass `createActions({ secure: true })` so the cookie is still `__Host-` and `Secure`. With no `Referer` (a browser setting, or a client that sends none) the post goes back to `/`.
 
+**A result is something to show, not something to trust.** It travels through the visitor's browser and isn't signed, so a visitor can hand their own page any `{ action, value }` by writing the cookie themselves. That is harmless for a message or a form's errors, which are escaped like any value. Don't treat it as proof the action ran: a page that shows a receipt, reveals a download or looks up `done.value.orderId` should decide from what the server has stored (the session, the order's owner), as it would for an id in the query string.
+
 ## Showing what changed
 
 A function's answer goes to the component, and the page shows whatever the component does with it. Nothing re-renders the page after a post made with JavaScript, so a list that should grow is state the component holds: it starts from the prop the server rendered with, and takes the function's answer.

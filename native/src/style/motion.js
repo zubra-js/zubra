@@ -8,7 +8,7 @@
 
 import { expand, INHERITED } from './shorthands.js';
 import { substituteVars, parseColor, formatColor, splitValue, length } from './values.js';
-import { setMotion } from '../dom/nodes.js';
+import { setMotion, quietly } from '../dom/nodes.js';
 
 // ---- time and easing ------------------------------------------------------------------------------
 
@@ -370,8 +370,10 @@ export function styleOf(engine, element, parent) {
   const value = engine.compute(element, parent);
   element._computed = { parent, version, epoch: engine.epoch, value };
   if (element.nodeType === 1 && !engine.still) {
-    startTransitions(engine, element, cache?.value ?? null, value, parent);
-    if (value.values.has('animation-name') || value.values.has('animation') || element._animations?.some((animation) => animation.animationName)) updateAnimations(engine, element, value);
+    quietly(() => {
+      startTransitions(engine, element, cache?.value ?? null, value, parent);
+      if (value.values.has('animation-name') || value.values.has('animation') || element._animations?.some((animation) => animation.animationName)) updateAnimations(engine, element, value);
+    });
   }
   return value;
 }

@@ -331,13 +331,14 @@ Some state should be seen by the other viewers of a document but never stored: w
 - **Without a server**, presence reaches the other tabs of the same site (BroadcastChannel). **With `connect()`**, it reaches other devices too: `POST /_zb/sync/presence { room, peer, state }`, and the live stream's `presence` events.
 - **It's cheap on purpose.** At most one message a frame, however fast the pointer moves; a heartbeat every 10 seconds; a viewer not heard from for 30 seconds has gone. Closing a tab says goodbye (`pagehide`), and the server says it for a device whose connection drops.
 - **Nothing is stored**, on the device or the server. `authorize` decides who may join a room (`kind: 'presence'`) and who sees its presence (`kind: 'read'`).
+- **It's small.** A state is at most 4,096 characters of JSON, a room's name (`<collection>/<key>`) at most 512, and one viewer is in at most 256 rooms at once; anything more is refused with 400. A stream remembers its viewer's rooms, to say goodbye for it, and a room's name goes to everyone in the room, so neither is open-ended.
 - **A peer id is its own stream's.** The live stream's first event, `hello`, carries a secret `key` for its peer id; presence and signals sent as that peer must carry it, or they're refused with 403. A second stream asking for a peer id that's in use gets a 409, unless it presents the key (a reconnect, which takes over without a goodbye). So nobody can speak as another viewer, leave a room for them, or receive the signals meant for them. `connect()` does all of this itself.
 
 ### Device to device: `connect({ webrtc: true })`
 
 Presence changes far more often than documents, and nobody needs it stored, so it doesn't have to go through a server at all once two viewers have found each other. With `webrtc`, each pair of viewers in a room opens a WebRTC data channel and sends presence over it; the server carries only what a channel can't:
 
-- **introductions**: a newcomer's first presence, which is how the others learn it's there;
+- **introductions**: a viewer's first presence in each room, which is how the others learn it's there, and where `authorize` is asked whether it may be. A channel takes presence only for rooms the server has shown it the sender in, and only what the server would pass on (a state that is an object or null, within the size limit), so a viewer met in one room can't appear in another by way of the channel;
 - **signaling**: the offer, answer and ICE candidates that open a channel (`POST /_zb/sync/signal { room, from, to, data, key }`, from a peer with a live stream, delivered as a `signal` event on that one peer's live stream, and only if that peer's scope has the room);
 - **goodbyes**, and presence to anyone without a channel yet.
 

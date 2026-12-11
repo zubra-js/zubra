@@ -910,7 +910,8 @@ jobs:
         run: npm ci && bash "$GITHUB_WORKSPACE/scripts/install-browsers.sh" chromium
         working-directory: runtime
       - if: env.HAS_KEY == 'true'
-        run: npm install -g @anthropic-ai/claude-code
+        # Pinned, as release.yml pins npm: the next step runs it with the key.
+        run: npm install -g @anthropic-ai/claude-code@2.1.337
       - if: env.HAS_KEY == 'true'
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}

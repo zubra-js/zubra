@@ -82,7 +82,7 @@ A layout is a component with a `<zb-slot></zb-slot>` where the page goes.
 `load({ params, url, request, route, context, result })`.
 
 - **`context`** is what `createRouter({ context })` returns for the request: the signed-in person, a database handle. Pass the same function `createActions({ context })` has, so pages and actions see the same thing. It is called once per request.
-- **`result`** is an action's answer after a post without JavaScript (`{ action, value }`, once, otherwise `null`). Pass `createRouter({ actions })` the app's `createActions()`.
+- **`result`** is an action's answer after a post without JavaScript (`{ action, value }`, once, otherwise `null`). It comes back through the visitor's browser, unsigned: show it, and check anything you look up with it ([Actions](actions.md)). Pass `createRouter({ actions })` the app's `createActions()`.
 
 It returns the page's props, and may also return or answer with:
 

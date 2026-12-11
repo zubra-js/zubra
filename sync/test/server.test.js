@@ -384,6 +384,55 @@ test(`${backend.name}: presence: malformed messages are refused`, async () => {
   assert.equal((await say(sync, { room: 'boards/b1', peer: 'p1', state: {} }, { origin: 'https://evil.example', 'sec-fetch-site': 'cross-site' })).status, 403);
   sync.close();
 });
+
+// Security audit 8: a stream keeps its peer's rooms, and a room's name goes to every viewer of it.
+// With neither limited, 300 posts of 1 MB room names left the server holding 324 MB.
+test(`${backend.name}: presence: a room's name is at most 512 characters, in presence and in signals`, { timeout: 5000 }, async () => {
+  const sync = await backend.start();
+  const keys = [];
+  const mine = events(await live(sync, 'p1'), keys);
+  await mine.next();
+  const signal = (room) => sync.fetch(new Request('http://localhost/_zb/sync/signal', { method: 'POST', body: JSON.stringify({ room, from: 'p1', to: 'p2', data: { candidate: {} }, key: keys[0] }), headers: { 'content-type': 'application/json' } }));
+  const longest = `boards/${'x'.repeat(505)}`; // 512
+  try {
+    assert.equal((await say(sync, { room: longest, peer: 'p1', state: {}, key: keys[0] })).status, 200);
+    assert.equal((await signal(longest)).status, 200);
+    assert.equal((await say(sync, { room: `${longest}x`, peer: 'p1', state: {}, key: keys[0] })).status, 400);
+    assert.equal((await say(sync, { room: `${longest}x`, peer: 'p1', state: null, key: keys[0] })).status, 400);
+    assert.equal((await signal(`${longest}x`)).status, 400);
+  } finally {
+    await mine.return();
+    sync.close();
+  }
+});
+
+test(`${backend.name}: presence: a viewer is in at most 256 rooms at once`, { timeout: 20000 }, async () => {
+  const sync = await backend.start();
+  const keys = [];
+  const mine = events(await live(sync, 'p1'), keys);
+  await mine.next();
+  const others = events(await live(sync, 'p2'));
+  await others.next();
+  const join = (room, state = {}) => say(sync, { room, peer: 'p1', state, key: keys[0] });
+  try {
+    for (let i = 0; i < 256; i++) {
+      assert.equal((await join(`boards/b${i}`)).status, 200, `room ${i}`);
+      await soon(others); // read as they come: a stream 64 events behind is closed
+    }
+    assert.equal((await join('boards/one-more')).status, 400);
+    // Refused before anyone is told.
+    assert.equal((await join('boards/b0', { again: true })).status, 200, 'a room it is in already');
+    assert.deepEqual((await soon(others)).value.data, { room: 'boards/b0', peer: 'p1', state: { again: true } });
+    // Leaving one makes room for another.
+    assert.equal((await join('boards/b1', null)).status, 200);
+    assert.equal((await join('boards/one-more')).status, 200);
+    assert.equal((await join('boards/and-another')).status, 400);
+  } finally {
+    await mine.return();
+    await others.return();
+    sync.close();
+  }
+});
 }
 
 test('presence: rooms you may not join are refused (authorize)', async () => {

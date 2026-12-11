@@ -2,7 +2,15 @@
 
 All notable changes. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/): from 1.0.0, the authoring formats, the CLI and the runtime's public API change incompatibly only in a new major version.
 
-## Unreleased
+## 6.0.7 — 2026-12-11
+
+### Security
+
+Three low-severity findings from a security audit of 6.0.6. None runs script, reads another tenant's documents or gets a change past `authorize`.
+
+- **A viewer can't make a sync server keep memory without limit.** A presence post capped its `state` at 4,096 characters but not its room's name, and a live stream remembered every room its viewer joined. One stream and 300 posts, each naming a new room of about 1 MB, left `@zubra/sync`'s server holding 324 MB for as long as the stream stayed open, and each name was sent on to every viewer of the room. Anyone `authorize` lets be present could do it, a viewer who may not write included. A room's name is now at most 512 characters (in presence and in signals) and a viewer is in at most 256 rooms at once; more is refused with 400. The same in the `zubra-sync` binary.
+- **With `connect({ webrtc: true })`, presence sent device to device holds to the server's rules.** A data channel took any presence message from its peer: for a room the server never asked `authorize` about, with a state of any size or shape. A viewer who shared one room with someone could appear, with any name or cursor, among the viewers of any other room that person had open. A channel now takes presence only for a room the server showed it the sender in, with a state that is an object or null, in a message no longer than the server takes. So a viewer's first presence in each room goes through the server before any goes directly, and a peer that doesn't have the sender in a room says so (`{ unknown: room }` on the channel), which sends the next one through the server again.
+- **The docs say an action's result is the visitor's to write.** Without JavaScript, a result comes back in a cookie that isn't signed. `docs/actions.md` said nobody else can plant it, which holds, and not that the visitor can: a `load` that took `result.value` as proof the action ran, or looked something up with it unchecked, could be handed any value. `docs/actions.md`, `docs/router.md` and `docs/security.md` now say to show it and trust what the server stored. No code changed.
 
 ### Added
 
@@ -10,7 +18,7 @@ All notable changes. The format follows [Keep a Changelog](https://keepachangelo
 
 ### Fixed
 
-- **`@zubra/native` lays pages out as Chrome does in more places.** A table's rows share their columns, and one too wide scrolls sideways; a grid item goes in the column it names, and `auto-fit` counts the columns that fit the grid's own room; list markers hang outside their text; a link with padding stays in its sentence; `position: sticky` takes `bottom`; CSS counters number their steps; checkboxes take their page's size and drawing; a percentage height in a box as tall as its content is no height (it could make a page millions of pixels tall); and Android no longer drops the last word of a button or a tab.
+- **`@zubra/native` lays pages out as Chrome does in more places.** A table's rows share their columns, and one too wide scrolls sideways; a grid item goes in the column it names, and `auto-fit` counts the columns that fit the grid's own room; list markers hang outside their text; a link with padding stays in its sentence; `position: sticky` takes `bottom`; CSS counters number their steps; checkboxes take their page's size and drawing; a percentage height in a box as tall as its content is no height (it could make a page millions of pixels tall); Android no longer drops the last word of a button or a tab; a transformed `<svg>` is drawn transformed; and an animation that starts while the page is being drawn logs no error.
 - **The landing page's live links answer again.** The Front Desk card now links the salon at salon.potomac.solutions, since its GitHub Pages address no longer answers.
 
 ## 6.0.6 — 2026-11-24

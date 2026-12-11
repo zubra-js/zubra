@@ -15,6 +15,10 @@
  * directly, close }`. `deliver(message)` gets presence that arrives over a channel.
  */
 const RETRY = 4000;
+// What the server takes of presence, which a channel has to hold to as well (security audit 8):
+// a room's name is at most 512 characters and a state 4096 of JSON, so a message is under this.
+const MAX_ROOM = 512;
+const MAX_MESSAGE = 8192;
 
 export function mesh({ self, signal, deliver, iceServers = [] }) {
   // This tab's peer id: a string, or a function giving the current one.
@@ -38,7 +42,10 @@ export function mesh({ self, signal, deliver, iceServers = [] }) {
       return entry;
     }
     const connection = new RTCPeerConnection({ iceServers });
-    entry = { connection, channel: null, rooms: new Set([room]), pending: [], started: Date.now() };
+    // `rooms`: where the server has shown us this peer (its presence there, or a signal), which is
+    // where the server's `authorize` let it be. `told`: the rooms this tab has said its presence
+    // in through the server since it met the peer there, so the peer has us in its own `rooms`.
+    entry = { connection, channel: null, rooms: new Set([room]), told: new Set(), pending: [], started: Date.now() };
     peers.set(peer, entry);
     connection.addEventListener('icecandidate', ({ candidate }) => {
       if (candidate) signal(room, peer, { candidate: candidate.toJSON() });
@@ -49,10 +56,26 @@ export function mesh({ self, signal, deliver, iceServers = [] }) {
     const attach = (channel) => {
       entry.channel = channel;
       channel.addEventListener('message', ({ data }) => {
+        if (typeof data !== 'string' || data.length > MAX_MESSAGE) return;
         try {
           const message = JSON.parse(data);
-          // Only presence, only from the peer on this channel.
-          if (message && message.peer === peer && typeof message.room === 'string') deliver(message);
+          if (!message || typeof message !== 'object') return;
+          // The peer doesn't have us in a room we sent it presence for (it missed what we said
+          // through the server): the next presence there goes through the server again.
+          if (typeof message.unknown === 'string') return void entry.told.delete(message.unknown);
+          // Only presence, only from the peer on this channel, and only what the server would
+          // have passed on: a state that is an object or null, in a room the server showed us
+          // this peer in. A channel is opened for one room; without this, a peer met there could
+          // appear among the viewers of any other room this tab has open, whatever the app's
+          // `authorize` says of that room, with a state of any size.
+          const { room, state } = message;
+          if (message.peer !== peer || typeof room !== 'string' || room.length > MAX_ROOM) return;
+          if (state !== null && (typeof state !== 'object' || Array.isArray(state))) return;
+          if (!entry.rooms.has(room)) {
+            try { channel.send(JSON.stringify({ unknown: room })); } catch {}
+            return;
+          }
+          deliver({ room, peer, state });
         } catch {}
       });
       channel.addEventListener('close', () => drop(peer));
@@ -118,20 +141,34 @@ export function mesh({ self, signal, deliver, iceServers = [] }) {
       rooms.get(room).add(peer);
       link(peer, room, true);
     },
-    /** Send presence over the open channels; true if that reached everyone known in the room. */
+    /**
+     * Send presence over the open channels; true if that reached everyone known in the room. When
+     * it's false the caller sends the message through the server (as it does every goodbye), which
+     * is how a peer comes to have this tab in the room: a channel takes presence only for rooms the
+     * server showed it the sender in. So a peer gets a room's presence directly only after one
+     * through the server.
+     */
     send(message) {
       const known = rooms.get(message.room);
       let everyone = Boolean(known && known.size);
+      const leaving = message.state === null;
       for (const peer of known ?? []) {
-        if (open(peer)) {
+        const entry = peers.get(peer);
+        if (open(peer) && entry.told.has(message.room) && !leaving) {
           try {
-            peers.get(peer).channel.send(JSON.stringify(message));
+            entry.channel.send(JSON.stringify(message));
           } catch {
             everyone = false;
           }
         } else {
           everyone = false;
         }
+      }
+      // What goes through the server now reaches every peer known here, or is a goodbye, after
+      // which the next presence in the room is an introduction again.
+      if (!everyone) for (const peer of known ?? []) {
+        if (leaving) peers.get(peer)?.told.delete(message.room);
+        else peers.get(peer)?.told.add(message.room);
       }
       return everyone;
     },
