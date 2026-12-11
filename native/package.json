@@ -1,6 +1,6 @@
 {
   "name": "@zubra/native",
-  "version": "6.0.6",
+  "version": "6.0.7",
   "description": "Zubra components as native Android and iOS views: the compiler's output runs on @zubra/runtime against a native DOM, drawn with React Native",
   "type": "module",
   "exports": {
