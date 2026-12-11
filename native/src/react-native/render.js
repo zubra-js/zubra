@@ -9,18 +9,21 @@
 // .value and fires `input`, so components' own listeners and forms work unchanged.
 
 import React from 'react';
-import { Keyboard, View, Text, TextInput, Pressable, Image, ScrollView, Modal, StyleSheet, Animated } from 'react-native';
+import { Keyboard, View, Text, TextInput, Pressable, Image, ScrollView, Modal, Platform, StyleSheet, Animated } from 'react-native';
 import { watch, watchAttributes, watchChildren, touch, setFocus } from '../dom/nodes.js';
 import { InputEvent, Event, KeyboardEvent } from '../dom/events.js';
 import { hasChanged } from '../dom/selectors.js';
-import { viewStyle, textStyle, textLayout, gridColumns, displayOf } from '../style/native.js';
+import { viewStyle, textStyle, textLayout, gridColumns, displayOf, accentColor } from '../style/native.js';
 import { renderSvg, svgImage } from './svg.js';
 import { styleOf, animatedStyle } from '../style/motion.js';
 import { length } from '../style/values.js';
 import { PickerInput, isPickerType } from './pickers.js';
+import { measureColumns, shareWidth } from './tables.js';
 
 const h = React.createElement;
 const RenderContext = React.createContext(null);
+/** The widths of the columns of the table a cell is in. */
+const TableContext = React.createContext(null);
 
 // ---- keys and computed styles ---------------------------------------------------------------------
 
@@ -154,15 +157,27 @@ export function contentText(value, element) {
   // Alternative text (`content: "x" / "alt"`) is for screen readers.
   const main = value.replace(/\s\/\s*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|attr\([^)]*\))\s*$/, '');
   let out = '';
-  const token = /"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|attr\(\s*([\w-]+)[^)]*\)|(open-quote|close-quote|no-open-quote|no-close-quote)|counters?\([^)]*\)|url\([^)]*\)/g;
+  const token = /"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|attr\(\s*([\w-]+)[^)]*\)|(open-quote|close-quote|no-open-quote|no-close-quote)|counter\(\s*([\w-]+)[^)]*\)|counters\([^)]*\)|url\([^)]*\)/g;
   let found = false;
   for (const m of main.matchAll(token)) {
     found = true;
     if (m[1] !== undefined || m[2] !== undefined) out += unescapeCss(m[1] ?? m[2]);
     else if (m[3]) out += element.getAttribute(m[3]) ?? '';
     else if (m[4]) out += QUOTES[m[4]];
+    else if (m[5]) out += countOf(m[5], element);
   }
   return found ? out : null;
+}
+
+/** What a counter says at an element, when each child of the list that starts it counts one: the usual numbering. */
+function countOf(name, element) {
+  for (let at = element, up; (up = at.parentNode ?? at.host); at = up) {
+    const reset = up._computed?.value?.values.get('counter-reset');
+    if (!reset?.split(/\s+/).includes(name)) continue;
+    const from = Number(new RegExp(`(?:^|\\s)${name}\\s+(-?\\d+)`).exec(reset)?.[1] ?? 0);
+    return String(from + up.children.indexOf(at) + 1);
+  }
+  return '';
 }
 
 function unescapeCss(text) {
@@ -206,7 +221,9 @@ function isTextual(engine, element, computed) {
     // or visually hidden.
     const style = viewStyle(computed, engine);
     // (An inline-block with nothing to see of its box is text too: a word with room after it.)
-    const boxed = display === 'inline-block' && Object.keys(style).some((key) => /^(background|border|padding|box|overflow|transform)/.test(key) && style[key]);
+    // Padding above and below it, for a finger, doesn't take it out of its sentence.
+    const inSentence = display === 'inline-block' && element.parentNode?.childNodes.some((n) => n.nodeType === 3 && n.data.trim());
+    const boxed = display === 'inline-block' && Object.keys(style).some((key) => /^(background|border|padding|box|overflow|transform)/.test(key) && style[key] && !(inSentence && /^padding(Top|Bottom)$/.test(key)));
     if (style.position !== 'absolute' && !boxed && style.width === undefined && style.height === undefined && style.opacity !== 0) {
       value = element.childNodes.every((child) => {
         if (child.nodeType === 3 || child.nodeType === 8 || child.nodeType === 7) return true;
@@ -375,7 +392,11 @@ function renderRun(run, parentComputed, engine, key) {
     if (piece.pseudo) return h(Text, { key: `${piece.pseudo.which}-${i}`, style: textStyle(piece.pseudo.computed, engine) }, piece.pseudo.text);
     return h(InlineText, { key: keyOf(piece.element), node: piece.element, parentComputed });
   });
-  return h(Text, { key, style: textStyle(parentComputed, engine), ...(textLayout(parentComputed) ?? {}) }, ...children);
+  const layout = textLayout(parentComputed);
+  // Android measures some text a hair narrower than it draws it, and in a box that fits it (a
+  // button, a tab) the last word goes to a line that isn't there. A hair of space is room enough.
+  if (Platform.OS === 'android' && !layout) children.push('\u200a');
+  return h(Text, { key, style: textStyle(parentComputed, engine), ...layout }, ...children);
 }
 
 // ---- elements ---------------------------------------------------------------------------------------
@@ -397,7 +418,6 @@ const marginOf = (computed, engine, side) => {
 /** Whether a block's first (last) child's margin goes outside it. */
 function letsMarginThrough(node, computed, engine, side) {
   if (!isBlock(displayOf(computed)) || node.localName === 'button' || node.localName === 'dialog' || node.localName === 'fieldset') return false;
-  if (listMarks(node, computed)) return false;
   const style = viewStyle(computed, engine);
   if (style.position === 'absolute' || style.overflow) return false;
   if (side === 'bottom' && (style.height !== undefined || style.minHeight)) return false;
@@ -477,7 +497,7 @@ function renderContent(element, computed, engine, through = {}) {
   if (isGrid) {
     const areas = gridAreas(computed);
     if (areas && areas[0].length > 1) return areaRows(rendered, items.filter((i) => i.kind !== 'run' || !isBlankRun(i)), areas, computed, engine);
-    const columns = gridColumns(computed, engine);
+    const columns = gridColumns(computed, engine, engine.widthOf(computed));
     if (columns) return gridRows(rendered, items.filter((i) => i.kind !== 'run' || !isBlankRun(i)), columns, computed, engine);
   }
   return rendered;
@@ -527,29 +547,40 @@ function areaRows(rendered, items, areas, computed, engine) {
 }
 
 function gridRows(rendered, items, columns, computed, engine) {
-  return [h(GridRows, { key: 'rows', rendered, spans: items.map((item) => spanOf(item, columns.length)), columns, computed, engine })];
+  return [h(GridRows, { key: 'rows', rendered, places: items.map((item) => placeOf(item, columns.length)), columns, computed, engine })];
 }
 
 /**
  * A grid's rows. Each is laid out by itself, so a column as wide as its content (`auto`,
  * `max-content`) is measured: every row's is made as wide as the widest.
  */
-function GridRows({ rendered, spans, columns, computed, engine }) {
+function GridRows({ rendered, places, columns, computed, engine }) {
   const style = viewStyle(computed, engine);
   const [widths, setWidths] = React.useState({});
   const rows = [];
   let row = [];
   let used = 0;
-  const several = spans.reduce((sum, span) => sum + span, 0) > columns.length;
-  const flush = () => {
+  const several = places.reduce((sum, { span }) => sum + span, 0) > columns.length;
+  // A column with nothing in it keeps its width.
+  const empty = (to) => {
+    for (; used < to; used++) {
+      const { fr, px } = columns[used];
+      row.push(h(View, { key: `empty-${used}`, style: { position: 'static', ...(fr ? { flexGrow: fr, flexShrink: 1, flexBasis: 0, minWidth: 0 } : { width: px ?? widths[used] ?? columns[used].min ?? 0 }) } }));
+    }
+  };
+  const flush = (last) => {
     if (!row.length) return;
+    // (A grid of one short row is left to fill the width: `auto-fit` has it so.)
+    if (rows.length || !last) empty(columns.length);
     rows.push(h(View, { key: `row-${rows.length}`, style: { position: 'static', flexDirection: 'row', columnGap: style.columnGap ?? 0, alignItems: style.alignItems ?? 'stretch' } }, ...row));
     row = [];
     used = 0;
   };
   rendered.forEach((child, index) => {
-    const span = spans[index] ?? 1;
-    if (used + span > columns.length) flush();
+    const { start, span } = places[index] ?? { start: null, span: 1 };
+    // In the column it names, or the next free one; in the next row when there's no room in this.
+    if (start === null ? used + span > columns.length : start < used) flush();
+    if (start !== null) empty(start);
     const tracks = columns.slice(used, used + span);
     const fr = tracks.reduce((sum, t) => sum + (t.fr ?? 0), 0);
     const fixed = tracks.reduce((sum, t) => sum + (t.px ?? 0), 0);
@@ -568,8 +599,17 @@ function GridRows({ rendered, spans, columns, computed, engine }) {
     used += span;
     if (used >= columns.length) flush();
   });
-  flush();
+  flush(true);
   return h(React.Fragment, null, ...rows);
+}
+
+/** Where a grid item goes: the column it names (from 0), or null for the next free one, and how many it takes. */
+function placeOf(item, total) {
+  const values = item?.computed?.values;
+  const span = spanOf(item, total);
+  const line = /^\s*(\d+)\s*(\/|$)/.exec(values?.get('grid-column') ?? values?.get('grid-column-start') ?? '');
+  if (!line) return { start: null, span };
+  return { start: Math.min(total, Math.max(1, Number(line[1]))) - 1, span };
 }
 
 function spanOf(item, total) {
@@ -617,6 +657,7 @@ function PseudoView({ pseudo, flexItem }) {
 export const NodeView = React.memo(function NodeView({ node, parentComputed, inFixedLayer = false, inSticky = false, marginTop, marginBottom }) {
   const context = React.useContext(RenderContext);
   const { engine } = context;
+  const columns = React.useContext(TableContext);
   useNode(node);
   const viewRef = React.useRef(null);
   node._viewRef = viewRef; // a sticky child measures its containing block through it
@@ -633,8 +674,10 @@ export const NodeView = React.memo(function NodeView({ node, parentComputed, inF
   // it has just been taken hold of.)
   React.useEffect(() => (entry ? () => context.fixed.release(node) : undefined), [entry, node]);
   if (displayOf(computed) === 'none' || entry) return null;
-  if (computed.values.get('position') === 'sticky' && !inSticky && context.scroll) {
-    return h(StickyView, { node, parentComputed, top: length(computed.values.get('top'), { fontSize: computed.fontSize, rootFontSize: engine.rootFontSize }) });
+  // (A table's cell isn't: it's placed by its row, inside what scrolls the table.)
+  if (computed.values.get('position') === 'sticky' && !inSticky && context.scroll && displayOf(computed) !== 'table-cell') {
+    const edge = (side) => length(computed.values.get(side), { fontSize: computed.fontSize, rootFontSize: engine.rootFontSize });
+    return h(StickyView, { node, parentComputed, top: edge('top'), bottom: edge('bottom') });
   }
   const parentDisplay = parentComputed ? displayOf(parentComputed) : 'block';
   const flexItem = /^(inline-)?(flex|grid)$/.test(parentDisplay);
@@ -645,6 +688,19 @@ export const NodeView = React.memo(function NodeView({ node, parentComputed, inF
   // single word doesn't shrink at all.
   if (flexItem && !computed.values.has('flex-shrink') && !/\s/.test(node.textContent.trim()) && node.textContent.length < 40) style.flexShrink = 0;
   if (marginTop !== undefined) { if (marginTop || style.marginTop) style.marginTop = marginTop; if (marginBottom || style.marginBottom) style.marginBottom = marginBottom; }
+  // A share of the height of what's only as tall as its content is no height at all.
+  if (typeof style.height === 'string' && style.position !== 'absolute' && parentComputed && !hasHeight(parentComputed)) delete style.height;
+  // A share of what scrolls sideways is of the part that shows, not of all there is in it.
+  if (parentComputed?.element && scrollDirection(parentComputed) === 'x') {
+    // (And a basis is its width: React Native heeds no basis where there's no end to the room.)
+    if (style.flexBasis !== undefined && style.flexBasis !== 'auto') { style.width = style.flexBasis; delete style.flexBasis; }
+    for (const key of ['width', 'minWidth', 'maxWidth']) if (/%$/.test(style[key])) style[key] = engine.widthOf(parentComputed) * parseFloat(style[key]) / 100;
+  }
+  if (columns && displayOf(computed) === 'table-cell') {
+    const [start, span] = columnOf(node, parentComputed, engine);
+    const width = columns.widths.slice(start, start + span).reduce((sum, w) => sum + w, 0);
+    if (width) Object.assign(style, { width, flexGrow: 0, flexShrink: 0, flexBasis: 'auto', minWidth: undefined, maxWidth: undefined });
+  }
   const tag = node.localName;
   const a11y = accessibility(node);
   switch (tag) {
@@ -663,6 +719,10 @@ export const NodeView = React.memo(function NodeView({ node, parentComputed, inF
   // A query container is measured: its container queries were matched against an estimate of
   // its width, and its content is styled again if the laid-out width tells otherwise.
   const container = computed.values.get('container-type');
+  const scrolls = scrollDirection(computed);
+  // So is what's laid out by how much room it has: a table, a grid of as many columns as fit,
+  // and what scrolls sideways (its content is sized by the part that shows).
+  const byRoom = tag === 'table' || scrolls === 'x' || (displayOf(computed) === 'grid' && /auto-fi/.test(computed.values.get('grid-template-columns') ?? ''));
   const onLayout = container && container !== 'normal' ? (event) => {
     const { x, y, width, height } = event.nativeEvent.layout;
     const before = node._layout?.width;
@@ -676,11 +736,17 @@ export const NodeView = React.memo(function NodeView({ node, parentComputed, inF
         touch(node);
       }
     }
+  } : byRoom ? (event) => {
+    const { x, y, width, height } = event.nativeEvent.layout;
+    const before = engine.widthOf(computed);
+    node._layout = { x, y, width, height };
+    if (Math.abs(engine.widthOf(computed) - before) <= 1) return;
+    touch(node);
+    if (scrolls === 'x') for (const child of shownChildren(node)) if (child.nodeType === 1) touch(child);
   } : undefined;
   const through = marginTop === undefined ? undefined : { top: letsMarginThrough(node, computed, engine, 'top'), bottom: letsMarginThrough(node, computed, engine, 'bottom') };
   const content = renderContent(node, computed, engine, through);
-  const children = listMarker(node, computed, engine, content);
-  const scrolls = scrollDirection(computed);
+  const children = tag === 'table' ? tableContent(node, computed, engine, content) : listMarker(node, computed, engine, content);
   const clickable = tag === 'button' || tag === 'summary' || (tag === 'a' && node.hasAttribute('href')) || tag === 'label' || node._listeners?.get('click')?.length || node.getAttribute('role') === 'button';
   if (clickable) {
     const disabled = (tag === 'button' && node.matches(':disabled')) || node.getAttribute('aria-disabled') === 'true';
@@ -698,10 +764,44 @@ export const NodeView = React.memo(function NodeView({ node, parentComputed, inF
     }, ...children);
   }
   if (scrolls) {
-    return h(ScrollView, { ref: viewRef, onLayout, horizontal: scrolls === 'x', style: pick(style, ['margin', 'width', 'height', 'max', 'min', 'flexGrow', 'flexShrink', 'flexBasis', 'alignSelf', 'border', 'background', 'position', 'top', 'left', 'right', 'bottom', 'zIndex', 'boxShadow', 'opacity']), contentContainerStyle: { flexDirection: style.flexDirection, ...pick(style, ['padding', 'gap', 'rowGap', 'columnGap', 'alignItems', 'alignContent', 'justifyContent', 'flexWrap']) }, ...a11y }, ...children);
+    return h(ScrollView, { ref: viewRef, onLayout, nestedScrollEnabled: true, horizontal: scrolls === 'x', style: pick(style, ['margin', 'width', 'height', 'max', 'min', 'flexGrow', 'flexShrink', 'flexBasis', 'alignSelf', 'border', 'background', 'position', 'top', 'left', 'right', 'bottom', 'zIndex', 'boxShadow', 'opacity']), contentContainerStyle: { flexDirection: style.flexDirection, ...pick(style, ['padding', 'gap', 'rowGap', 'columnGap', 'alignItems', 'alignContent', 'justifyContent', 'flexWrap']) }, ...a11y }, ...children);
   }
   return h(View, { ref: viewRef, style, onLayout, ...a11y }, ...children);
 });
+
+/** Whether an element's height is its own, and not only its content's: what a share of it can be of. */
+function hasHeight(computed) {
+  const v = computed.values;
+  const height = v.get('height');
+  return (height !== undefined && height !== 'auto') || (v.get('aspect-ratio') ?? 'auto') !== 'auto' || /^(absolute|fixed)$/.test(v.get('position') ?? '');
+}
+
+// ---- tables -----------------------------------------------------------------------------------------
+
+/** The column a cell starts in, and how many it takes. */
+function columnOf(cell, parentComputed, engine) {
+  const spanOfCell = (one) => Number(one.getAttribute('colspan')) || 1;
+  let start = 0;
+  for (const one of cell.parentNode?.children ?? []) {
+    if (one === cell) break;
+    if (displayOf(computedOf(engine, one, parentComputed)) === 'table-cell') start += spanOfCell(one);
+  }
+  return [start, spanOfCell(cell)];
+}
+
+/** A table's rows, with the widths of their columns: in a sideways scroll when they need more room than there is. */
+function tableContent(table, computed, engine, content) {
+  const kids = (node) => (node.localName === 'slot' && node.getRootNode().host ? slotted(node) : shownChildren(node));
+  const measured = measureColumns(table, computed, engine, { kids, styleOf: (node, parent) => computedOf(engine, node, parent), pseudoOf: (node, own, which) => pseudoOf(engine, node, own, which) });
+  if (!measured) return content;
+  const room = engine.widthOf(computed);
+  const widths = shareWidth(measured, room);
+  // (The same one as before when nothing moved: what's in the table isn't drawn again.)
+  if (table._columns?.widths.join() !== widths.join()) table._columns = { widths };
+  const total = widths.reduce((sum, w) => sum + w, 0);
+  return [h(TableContext.Provider, { key: 'rows', value: table._columns },
+    total > room + 1 ? h(ScrollView, { horizontal: true, nestedScrollEnabled: true }, h(View, { style: { width: total } }, ...content)) : content)];
+}
 
 /** The element whose box a sticky element stays inside: its parent, across a shadow root. */
 function containingBlock(node) {
@@ -713,11 +813,12 @@ function containingBlock(node) {
 }
 
 /**
- * `position: sticky` (with `top`): the element scrolls with the page until it reaches `top`
- * from the top of the screen, then stays there until its containing block's end pushes it up.
+ * `position: sticky`: the element scrolls with the page until it reaches `top` from the top of
+ * the screen, then stays there until its containing block's end pushes it up. With `bottom`, it
+ * stays that far above the bottom of the screen until the page reaches its own place.
  * The page's scroll offset moves it on the native driver, so it keeps up with the finger.
  */
-function StickyView({ node, parentComputed, top }) {
+function StickyView({ node, parentComputed, top, bottom }) {
   const { scroll } = React.useContext(RenderContext);
   const placeholder = React.useRef(null);
   const [box, setBox] = React.useState(null);
@@ -726,10 +827,10 @@ function StickyView({ node, parentComputed, top }) {
     const view = placeholder.current;
     if (!content || !view?.measureLayout) return;
     view.measureLayout(content, (x, y, width, height) => {
-      const done = (end) => setBox((was) => (was && was.y === y && was.height === height && was.end === end ? was : { y, height, end }));
+      const done = (begin, end) => setBox((was) => (was && was.y === y && was.height === height && was.end === end && was.begin === begin && was.shown === scroll.height ? was : { y, height, begin, end, shown: scroll.height }));
       const parent = containingBlock(node)?._viewRef?.current;
-      if (parent?.measureLayout) parent.measureLayout(content, (px, py, pw, ph) => done(py + ph), () => done(Infinity));
-      else done(Infinity);
+      if (parent?.measureLayout) parent.measureLayout(content, (px, py, pw, ph) => done(py, py + ph), () => done(0, Infinity));
+      else done(0, Infinity);
     }, () => {});
   }, [scroll, node]);
   // Content above it changing size moves it without a layout of its own: measured again then.
@@ -739,6 +840,10 @@ function StickyView({ node, parentComputed, top }) {
     const start = box.y - top;
     const travel = Number.isFinite(box.end) ? box.end - box.y - box.height : 1e6;
     if (travel > 0) translateY = scroll.y.interpolate({ inputRange: [start, start + travel], outputRange: [0, travel], extrapolate: 'clamp' });
+  } else if (box && typeof bottom === 'number' && box.shown) {
+    const start = box.y + box.height + bottom - box.shown; // scrolled this far, it's in its place
+    const travel = box.y - box.begin;
+    if (travel > 0) translateY = scroll.y.interpolate({ inputRange: [start - travel, start], outputRange: [-travel, 0], extrapolate: 'clamp' });
   }
   return h(View, { ref: placeholder, onLayout: measure, collapsable: false, style: { zIndex: 10 } },
     h(Animated.View, { style: { transform: [{ translateY }] } }, h(NodeView, { node, parentComputed, inSticky: true })));
@@ -782,9 +887,12 @@ function listMarker(node, computed, engine, content) {
   }
   const list = node.parentNode;
   const index = list ? list.children.filter((c) => c.localName === 'li').indexOf(node) + 1 : 1;
+  // The marker is outside the text, in the room the list's padding makes for it.
+  const room = computed.parent ? viewStyle(computed.parent, engine).paddingLeft : 0;
+  const hang = typeof room === 'number' && room >= 14 && computed.values.get('list-style-position') !== 'inside' ? { width: Math.min(room, 40), marginLeft: -Math.min(room, 40), paddingRight: 7, textAlign: 'right' } : null;
   const marker = type === 'decimal' ? `${index}.` : type === 'circle' ? '◦' : type === 'square' ? '▪' : '•';
   return [h(View, { key: 'li', style: styles.listItem },
-    h(Text, { style: [textStyle(computed, engine), styles.marker] }, marker),
+    h(Text, { style: [textStyle(computed, engine), styles.marker, hang] }, marker),
     h(View, { style: styles.listBody }, ...content))];
 }
 
@@ -808,19 +916,21 @@ function InputView({ node, computed, style, engine, multiline }) {
   const disabled = node.matches(':disabled');
   if (type === 'checkbox' || type === 'radio') {
     const checked = node.checked;
-    const accent = textStyle(computed, engine).color;
-    const size = Math.max(16, Math.round(computed.fontSize * 1.15));
+    const press = { ref: boxRef, onPress: () => node.click(), disabled, hitSlop: 8, accessibilityRole: type, accessibilityState: { checked, disabled }, testID: node.getAttribute('id') ?? node.getAttribute('name') ?? undefined };
+    // One the page draws for itself (`appearance: none`): its box, and the tick it generates.
+    if (computed.values.get('appearance') === 'none' && !/url\(/.test(computed.values.get('background-image') ?? '')) {
+      const ticks = ['before', 'after'].map((which) => pseudoOf(engine, node, computed, which)).filter(Boolean);
+      return h(Pressable, { ...press, accessibilityLabel: node.getAttribute('aria-label') ?? undefined, style: [style, /grid|flex/.test(displayOf(computed)) ? { alignItems: 'center', justifyContent: 'center' } : null] },
+        ...ticks.map((pseudo) => h(PseudoView, { key: pseudo.which, pseudo, flexItem: true })));
+    }
+    const size = Math.max(16, typeof style.width === 'number' ? style.width : Math.round(computed.fontSize * 1.15));
+    const accent = accentColor(computed) ?? '#2563eb';
     return h(Pressable, {
-      onPress: () => node.click(),
-      disabled,
-      hitSlop: 8,
-      accessibilityRole: type,
-      accessibilityState: { checked, disabled },
-      testID: node.getAttribute('id') ?? node.getAttribute('name') ?? undefined,
-      style: [pick(style, ['margin', 'align']), {
-        width: size, height: size, borderWidth: 2, borderColor: checked ? '#2563eb' : '#71717a',
-        borderRadius: type === 'radio' ? size / 2 : 4, backgroundColor: checked ? '#2563eb' : 'transparent',
-        alignItems: 'center', justifyContent: 'center', opacity: disabled ? 0.5 : 1,
+      ...press,
+      style: [pick(style, ['margin', 'align', 'position', 'top', 'right', 'bottom', 'left']), {
+        width: size, height: size, borderWidth: 2, borderColor: checked ? accent : '#71717a',
+        borderRadius: type === 'radio' ? size / 2 : 4, backgroundColor: checked ? accent : 'transparent',
+        alignItems: 'center', justifyContent: 'center', opacity: style.opacity ?? (disabled ? 0.5 : 1),
       }],
     }, checked ? h(Text, { style: { color: '#fff', fontSize: size * 0.7, lineHeight: size * 0.85, fontWeight: '700' } }, type === 'radio' ? '●' : '✓') : null);
   }

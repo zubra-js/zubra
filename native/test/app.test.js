@@ -28,7 +28,7 @@ before(async () => {
 after(() => server.kill());
 
 const flat = (style) => [].concat(style).flat(Infinity).filter(Boolean).reduce((a, s) => ({ ...a, ...s }), {});
-const textOf = (instance) => (typeof instance === 'string' ? instance : (instance.children ?? []).map(textOf).join(''));
+const textOf = (instance) => (typeof instance === 'string' ? instance.replace('\u200a', '') : (instance.children ?? []).map(textOf).join(''));
 const texts = (root) => root.findAll((n) => n.type === 'Text').map(textOf);
 
 async function open(path) {

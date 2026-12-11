@@ -100,16 +100,17 @@ function toViewStyle(computed, engine, { flexItem, gridItem, holdsBlocks }) {
   if (typeof rowGap === 'number' && (isFlex || display === 'grid' || display === 'inline-grid')) style.rowGap = rowGap;
   if (typeof columnGap === 'number' && (isFlex || display === 'grid' || display === 'inline-grid')) style.columnGap = columnGap;
 
-  // Flex item properties (the parent decides whether they mean anything).
+  // Flex item properties: nothing to a block in block flow, or in a grid.
+  const inFlex = flexItem && !gridItem;
   const grow = v.get('flex-grow');
-  if (grow !== undefined && !Number.isNaN(Number(grow))) style.flexGrow = Number(grow);
+  if (inFlex && grow !== undefined && !Number.isNaN(Number(grow))) style.flexGrow = Number(grow);
   // The web's flex items shrink unless told not to (React Native's don't): long text wraps
   // instead of pushing its neighbours out of the row.
   const shrink = v.get('flex-shrink');
   // In block flow nothing shrinks: a block taller than its container overflows it.
   style.flexShrink = shrink !== undefined && !Number.isNaN(Number(shrink)) ? Number(shrink) : flexItem ? 1 : 0;
   const basis = v.get('flex-basis');
-  if (basis !== undefined && basis !== 'auto' && basis !== 'content') {
+  if (inFlex && basis !== undefined && basis !== 'auto' && basis !== 'content') {
     const b = px(basis, context);
     if (b !== undefined && b !== 'auto') style.flexBasis = b;
   }
@@ -354,6 +355,12 @@ function toTextStyle(computed, engine) {
   return style;
 }
 
+/** The color a checkbox or radio button is ticked in (`accent-color`), or undefined. */
+export function accentColor(computed) {
+  const accent = computed.values.get('accent-color');
+  return accent && accent !== 'auto' ? color(accent, computed) : undefined;
+}
+
 /** Whether text in this element stays on one line (white-space: nowrap) or ends in an ellipsis. */
 export function textLayout(computed) {
   const v = computed.values;
@@ -380,11 +387,14 @@ export function gridColumns(computed, engine, available) {
     if (repeat) {
       const [, count, track] = repeat;
       if (count === 'auto-fill' || count === 'auto-fit') {
-        const min = /minmax\(\s*([^,]+),/.exec(track)?.[1] ?? track;
-        const minPx = length(min.trim().replace(/^min\(([^,]+),.*$/, '$1'), context);
+        // As many as fit: of the track's largest size if that's a length, or of its smallest.
         const room = available ?? engine.media.width;
-        const n = typeof minPx === 'number' && minPx > 0 ? Math.max(1, Math.floor((room + (gap || 0)) / (minPx + (gap || 0)))) : 1;
-        for (let i = 0; i < n; i++) tracks.push({ fr: 1 });
+        const size = (text) => { const n = length(text.trim(), { ...context, percentOf: room }); return typeof n === 'number' && n > 0 ? n : null; };
+        const inner = /^minmax\((.+)\)$/s.exec(track.trim())?.[1];
+        const [least, most] = inner ? splitValue(inner, ',').map(size) : [size(track), size(track)];
+        const each = least !== null && most !== null ? Math.max(least, most) : least;
+        const n = each ? Math.max(1, Math.floor((room + (gap || 0)) / (each + (gap || 0)))) : 1;
+        for (let i = 0; i < n; i++) tracks.push(most !== null ? { px: each } : { fr: 1 });
       } else {
         const inner = splitValue(track).map((t) => trackSize(t, context));
         for (let i = 0; i < Number(count); i++) tracks.push(...inner);

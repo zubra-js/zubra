@@ -14,7 +14,7 @@ import { useSvgLibrary } from '../src/react-native/svg.js';
 import svgLibrary from 'react-native-svg';
 
 const flat = (style) => [].concat(typeof style === 'function' ? style({ pressed: false }) : style).flat(Infinity).filter(Boolean).reduce((a, s) => ({ ...a, ...s }), {});
-const textOf = (instance) => (typeof instance === 'string' ? instance : (instance.children ?? []).map(textOf).join(''));
+const textOf = (instance) => (typeof instance === 'string' ? instance.replace('\u200a', '') : (instance.children ?? []).map(textOf).join(''));
 
 async function draw(css, html) {
   const sheet = document.createElement('style');
@@ -276,6 +276,24 @@ test('a grid column as wide as its content is as wide in every row', async () =>
   assert.deepEqual(cells().map((n) => flat(n.props.style).minWidth), [63.2, 63.2]);
   await page.do(() => { document.querySelector('dl').style.gridTemplateColumns = 'minmax(80px, max-content) 1fr'; });
   assert.deepEqual(cells().map((n) => flat(n.props.style).minWidth), [80, 80]);
+  page.renderer.unmount();
+});
+
+test('a grid item goes in the column it names, in the next row when that one is past', async () => {
+  const page = await draw('#g { display: grid; grid-template-columns: 24px minmax(0, 1fr); } #go { grid-column: 2; } #wide { grid-column: 1 / -1; } #rest { grid-column: 2 / -1; } #three { display: grid; grid-template-columns: 10px 20px 30px; } .first { grid-column: 1; }',
+    '<div id="g"><i id="mark">o</i><p id="words">w</p><button id="go">Go</button><p id="wide">x</p><p id="rest">y</p></div><div id="three"><p>a</p><p>b</p><p class="first">c</p></div>');
+  const layout = () => {
+    const grid = page.renderer.root.findAll((n) => n.type === 'View' && flat(n.props.style).flexDirection === 'row' && n.children.every((c) => flat(c.props.style).position === 'static'));
+    return grid.map((r) => r.children.map((c) => [flat(c.props.style).width ?? 'fr', textOf(c)]));
+  };
+  assert.deepEqual(layout(), [[[24, 'o'], ['fr', 'w']], [[24, ''], ['fr', 'Go']], [['fr', 'x']], [[24, ''], ['fr', 'y']], [[10, 'a'], [20, 'b'], [30, '']], [[10, 'c'], [20, ''], [30, '']]]);
+  page.renderer.unmount();
+});
+
+test('a grid’s last row keeps its columns’ widths when it isn’t full', async () => {
+  const page = await draw('div { display: grid; grid-template-columns: 1fr 2fr; }', '<div><p>a</p><p>b</p><p>c</p></div>');
+  const grows = page.all('View').filter((n) => flat(n.props.style).flexBasis === 0).map((n) => [flat(n.props.style).flexGrow, textOf(n)]);
+  assert.deepEqual(grows, [[1, 'a'], [2, 'b'], [1, 'c'], [2, '']]);
   page.renderer.unmount();
 });
 

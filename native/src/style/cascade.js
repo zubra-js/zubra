@@ -49,7 +49,7 @@ th { text-align: center; }
 td, th { padding: 1px; }
 fieldset { margin-left: 2px; margin-right: 2px; padding: 0.35em 0.75em 0.625em; border: 2px groove threedface; border-color: #c0c0c0; }
 legend { padding-left: 2px; padding-right: 2px; }
-button, input, select, textarea { font-size: 13.333px; color: fieldtext; }
+button, input, select, textarea { font-size: 13.333px; font-weight: normal; letter-spacing: normal; text-align: start; text-transform: none; color: fieldtext; }
 button, input[type="submit"], input[type="reset"], input[type="button"] { padding: 1px 6px; border: 2px outset buttonface; border-color: #767676; border-width: 1px; border-radius: 2px; background-color: buttonface; color: buttontext; text-align: center; }
 input, textarea, select { padding: 1px 2px; border: 1px solid #767676; border-radius: 2px; background-color: field; }
 input[type="checkbox"], input[type="radio"] { margin: 3px; padding: 0; border: none; background-color: transparent; }

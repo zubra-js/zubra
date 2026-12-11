@@ -10,7 +10,7 @@ import { StyleEngine } from '../src/style/index.js';
 
 useSvgLibrary(svgStandIn);
 
-const textOf = (instance) => (typeof instance === 'string' ? instance : (instance.children ?? []).map(textOf).join(''));
+const textOf = (instance) => (typeof instance === 'string' ? instance.replace('\u200a', '') : (instance.children ?? []).map(textOf).join(''));
 const flat = (style) => [].concat(style).flat(Infinity).filter(Boolean).reduce((a, s) => ({ ...a, ...s }), {});
 
 test('content values: strings with escapes, attr(), quotes; none and normal make no box', () => {
