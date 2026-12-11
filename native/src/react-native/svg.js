@@ -139,6 +139,8 @@ export function renderSvg(element, { engine, computed, style = {}, tint, compute
   width ??= box?.[2] ?? 24;
   height ??= box?.[3] ?? 24;
   const sized = { ...style, width, height };
+  // react-native-svg reads a transform's text as SVG's, which has no `scaleX()` or `translateX()`.
+  if (typeof sized.transform === 'string') sized.transform = [...sized.transform.matchAll(/([a-zA-Z]+)\(\s*([^)]+?)\s*\)/g)].map(([, name, value]) => ({ [name]: /^-?[\d.]+(px)?$/.test(value) ? parseFloat(value) : value }));
   if (!library) return h(View, { style: sized, ...a11y });
   // (A mask's shapes are filled, black, unless they say otherwise: that's the part that shows.)
   const paint = paintOf(element, computed, tint ? { fill: 'black' } : null, tint);

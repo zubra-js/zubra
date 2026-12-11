@@ -73,7 +73,27 @@ function changed(node) {
   node._version = (node._version ?? 0) + 1;
   // What has no box of its own (`display: contents`, a slot) is drawn by the element around it.
   if (node._drawnBy) changed(node._drawnBy);
-  if (node._watchers) for (const listener of node._watchers) listener(node);
+  if (unsaid) unsaid.add(node);
+  else say(node);
+}
+
+const say = (node) => { if (node._watchers) for (const listener of node._watchers) listener(node); };
+
+// What changes while the renderer is drawing (an animation its styles start) is said once it's
+// done: React takes no change to one component in the middle of drawing another.
+let unsaid = null;
+
+/** Run `work`, part of a drawing, and say what it changed after that. */
+export function quietly(work) {
+  if (unsaid) return work();
+  unsaid = new Set();
+  try {
+    return work();
+  } finally {
+    const nodes = unsaid;
+    unsaid = null;
+    if (nodes.size) queueMicrotask(() => { for (const node of nodes) say(node); });
+  }
 }
 
 // ---- mutation observers ------------------------------------------------------------------------

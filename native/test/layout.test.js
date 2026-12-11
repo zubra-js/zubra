@@ -9,6 +9,9 @@ import * as ReactNative from 'react-native';
 import { DocumentView } from '../src/react-native/render.js';
 import { shareWidth } from '../src/react-native/tables.js';
 import { StyleEngine } from '../src/style/index.js';
+import { quietly, touch, watch } from '../src/dom/nodes.js';
+import { useSvgLibrary } from '../src/react-native/svg.js';
+import svgLibrary from 'react-native-svg';
 
 const flat = (style) => [].concat(typeof style === 'function' ? style({ pressed: false }) : style).flat(Infinity).filter(Boolean).reduce((a, s) => ({ ...a, ...s }), {});
 const textOf = (instance) => (typeof instance === 'string' ? instance.replace(' ', '') : (instance.children ?? []).map(textOf).join(''));
@@ -202,4 +205,43 @@ test('what sticks to the bottom stays there until the page gets to its place', a
   assert.deepEqual([interpolation.inputRange, interpolation.outputRange, interpolation.extrapolate], [[-620, 280], [-900, 0], 'clamp']);
   ReactNative.layout.of = () => ({ y: 0, height: 0 });
   page.renderer.unmount();
+});
+
+// ---- what the console said
+
+test('a transition that starts as an element’s parent is drawn doesn’t redraw it in the middle of that', async () => {
+  const said = [];
+  const { error } = console;
+  console.error = (...args) => said.push(args.join(' '));
+  try {
+    const page = await draw('p { opacity: 1; transition: opacity 5s; } .on p { opacity: 0.2; } .on b { display: block; }', '<section><p id="a"><b>x</b></p></section>');
+    await page.do(() => { document.querySelector('section').className = 'on'; });
+    assert.equal(document.querySelector('p').getAnimations().length, 1);
+    assert.deepEqual(said.filter((text) => /while rendering/.test(text)), []);
+    await page.do(() => new Promise((resolve) => setTimeout(resolve, 60)));
+    assert.ok(page.style('a').opacity < 1, 'and it runs');
+    page.renderer.unmount();
+  } finally {
+    console.error = error;
+  }
+});
+
+test('an SVG that’s transformed is, in the terms react-native-svg reads', async () => {
+  useSvgLibrary(svgLibrary);
+  const page = await draw('.flip { transform: scaleX(-1); } .turn { transform: translateX(4px) rotate(45deg); } .half { transform: translateX(-50%); }', ['flip', 'turn', 'half'].map((c) => `<svg class="${c}" viewBox="0 0 9 9"></svg>`).join(''));
+  assert.deepEqual(page.all('Svg').map((n) => flat(n.props.style).transform), [[{ scaleX: -1 }], [{ translateX: 4 }, { rotate: '45deg' }], [{ translateX: '-50%' }]]);
+  page.renderer.unmount();
+});
+
+test('what changes quietly is said once, when that’s done', async () => {
+  const node = document.createElement('p');
+  let said = 0;
+  const stop = watch(node, () => { said++; });
+  quietly(() => { touch(node); quietly(() => touch(node)); assert.equal(said, 0); });
+  assert.equal(said, 0);
+  await settle();
+  assert.equal(said, 1);
+  touch(node);
+  assert.equal(said, 2);
+  stop();
 });
