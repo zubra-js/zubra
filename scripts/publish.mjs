@@ -1,4 +1,4 @@
-// Publishes the nine npm packages for the current version, in the order they depend on each other:
+// Publishes the ten npm packages for the current version, in the order they depend on each other:
 //
 //   node scripts/publish.mjs [--dry-run]
 //
@@ -43,6 +43,8 @@ const packages = [
   { dir: 'actions' },
   // After Actions: it reads an action's answer through the app's createActions().
   { dir: 'router' },
+  // After the runtime and the compiler, its peers.
+  { dir: 'native' },
 ];
 
 const manifest = (dir) => JSON.parse(readFileSync(join(repo, dir, 'package.json'), 'utf8'));

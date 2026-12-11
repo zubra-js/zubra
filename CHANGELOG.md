@@ -4,6 +4,10 @@ All notable changes. The format follows [Keep a Changelog](https://keepachangelo
 
 ## Unreleased
 
+### Added
+
+- **`@zubra/native`: a Zubra app on Android and iOS** (Experimental). The compiler's output runs unchanged on `@zubra/runtime` against a native DOM, and a style engine (layers, `@scope`, container queries, `var()`, pseudo-elements, transitions and `@keyframes`) feeds React Native's views. `createApp` loads the server's pages, hydrates them and sends links and forms to the server as a browser without JavaScript would; `withZubra` lets Metro bundle `.zb` files. SVG, gradients, masks, `position: fixed` and `sticky`, date, color, range and file inputs, `element.animate()` and the runtime's `leave()` and `glide()` work, and `@zubra/native/storage` keeps `localStorage` and `@zubra/sync` documents on the phone. `examples/native` is Field HQ, its server and its Expo app. See `native/README.md` for what doesn't work yet.
+
 ### Fixed
 
 - **The landing page's live links answer again.** The Front Desk card now links the salon at salon.potomac.solutions, since its GitHub Pages address no longer answers.

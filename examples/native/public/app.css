@@ -1,0 +1,33 @@
+/* The app's theme: the variables every component reads, and the page around them. In layers, as
+   the components' own styles are (components come after base), so a component's rules win over
+   these page-wide defaults: an unlayered `a { color }` here would beat every component's. */
+@layer theme {
+  :root {
+    --background: #f6f6f7;
+    --foreground: #18181b;
+    --card: #ffffff;
+    --card-foreground: #18181b;
+    --muted: #f4f4f5;
+    --muted-foreground: #71717a;
+    --border: #e4e4e7;
+    --primary: oklch(0.47 0.16 255);
+    --primary-foreground: #ffffff;
+    --success: oklch(0.6 0.15 150);
+    --warning: oklch(0.75 0.15 75);
+    --destructive: #dc2626;
+    --radius: 0.75rem;
+  }
+}
+@layer base {
+  html { color: var(--foreground); font-family: system-ui, sans-serif; line-height: 1.45; }
+  body { margin: 0; background: var(--background); }
+  a { color: var(--primary); }
+  .page { display: flex; flex-direction: column; gap: 1rem; padding: 1rem; max-width: 60rem; margin-inline: auto; }
+  .panel { display: flex; flex-direction: column; gap: 0.75rem; padding: 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); }
+  .panel h2 { margin: 0; font-size: 1rem; }
+  .field { display: flex; flex-direction: column; gap: 0.35rem; }
+  .field label { font-size: 0.85rem; font-weight: 600; }
+  .field input, .field select, .field textarea { padding: 0.6rem 0.75rem; border: 1px solid var(--border); border-radius: 0.5rem; background: var(--card); font-size: 1rem; }
+  .button { padding: 0.65rem 1rem; border: 0; border-radius: 999px; background: var(--primary); color: var(--primary-foreground); font-weight: 600; font-size: 0.95rem; text-align: center; text-decoration: none; }
+  .button.quiet { background: var(--muted); color: var(--foreground); }
+}

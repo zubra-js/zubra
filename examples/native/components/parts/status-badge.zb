@@ -1,0 +1,13 @@
+<!--
+  A short status in a coloured pill: high, normal, low; active, prospect, paused; done.
+-->
+<style>
+  :scope { display: inline-flex; }
+  .badge { padding: 0.1rem 0.55rem; border-radius: 999px; font-size: 0.75rem; font-weight: 700; text-transform: capitalize; background: var(--muted, #f4f4f5); color: var(--muted-foreground, #52525b); }
+  .badge[data-tone="high"], .badge[data-tone="paused"] { background: color-mix(in oklab, var(--destructive, red) 14%, white); color: color-mix(in oklab, var(--destructive, red) 70%, black); }
+  .badge[data-tone="active"], .badge[data-tone="done"] { background: color-mix(in oklab, var(--success, green) 16%, white); color: color-mix(in oklab, var(--success, green) 60%, black); }
+  .badge[data-tone="prospect"], .badge[data-tone="today"] { background: color-mix(in oklab, var(--primary, blue) 14%, white); color: var(--primary, blue); }
+</style>
+<status-badge status="">
+  <span class="badge" data-tone={status}>{status}</span>
+</status-badge>

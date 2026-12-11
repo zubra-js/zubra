@@ -1,0 +1,19 @@
+{
+  "name": "zubra-example-native",
+  "private": true,
+  "type": "module",
+  "description": "A server-rendered Zubra app (pages, forms, a shell) and an Expo app that draws it with native Android and iOS views.",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test \"test/*.test.js\""
+  },
+  "dependencies": {
+    "@zubra/compiler": "file:../../compiler",
+    "@zubra/router": "file:../../router",
+    "@zubra/runtime": "file:../../runtime",
+    "@zubra/server": "file:../../server"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -1,6 +1,6 @@
 # Releases a version when it reaches main: when the version in runtime/package.json (set by
 # scripts/bump-version.sh in the release PR) has no GitHub release yet, this tags the commit, publishes
-# the nine npm packages with provenance (scripts/publish.mjs), publishes the VS Code extension, and
+# the ten npm packages with provenance (scripts/publish.mjs), publishes the VS Code extension, and
 # makes the GitHub release, with the version's CHANGELOG.md section as its notes and the .vsix attached.
 #
 # A prerelease (6.0.0-rc.0) goes to npm under the `next` tag and gets a GitHub release marked as a

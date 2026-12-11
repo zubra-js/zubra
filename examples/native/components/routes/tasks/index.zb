@@ -1,0 +1,120 @@
+<!--
+  Tasks: every task, filtered on the phone, each ticked off with a form the server answers, and
+  a form to add one.
+-->
+<script>
+  'use route'
+  import '../../parts/status-badge.zb'
+  import '../../parts/page-header.zb'
+  import '../../parts/empty-state.zb'
+  import { tasks as allTasks, clients as allClients, clientName } from '../../../store.js'
+
+  export async function load({ url }) {
+    return {
+      title: 'Tasks',
+      tasks: allTasks.map((t) => ({ ...t, clientName: clientName(t.client) })),
+      clients: allClients.map((c) => ({ id: c.id, name: c.name })),
+      added: url.searchParams.get('added') ?? '',
+    }
+  }
+
+  let filter = "open"
+  let title = ""
+  const shown = tasks.filter((t) => (filter === "open" ? !t.done : filter === "done" ? t.done : true))
+  const counts = { open: tasks.filter((t) => !t.done).length, done: tasks.filter((t) => t.done).length, all: tasks.length }
+  const tabs = [{ id: "open", label: "Open" }, { id: "done", label: "Done" }, { id: "all", label: "All" }]
+</script>
+<style>
+  .tabs { display: flex; gap: 0.35rem; padding: 0.25rem; border-radius: 999px; background: var(--muted, #f4f4f5); }
+  .tabs button { flex: 1; padding: 0.45rem 0.5rem; border: 0; border-radius: 999px; background: transparent; font-weight: 600; color: var(--muted-foreground, #71717a); }
+  .tabs button[aria-pressed="true"] { background: var(--card, #fff); color: var(--foreground, #18181b); }
+  ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+  li { display: flex; align-items: center; gap: 0.75rem; padding: 0.65rem 0.75rem; border: 1px solid var(--border, #e4e4e7); border-radius: 0.6rem; background: var(--card, #fff); }
+  li form { display: flex; }
+  .tick { width: 1.6rem; height: 1.6rem; padding: 0; border: 2px solid var(--border, #d4d4d8); border-radius: 999px; background: var(--card, #fff); color: white; font-weight: 800; }
+  .tick[aria-pressed="true"] { background: var(--success, green); border-color: var(--success, green); }
+  .body { display: flex; flex-direction: column; flex: 1; gap: 0.1rem; }
+  .body a { color: inherit; text-decoration: none; font-weight: 600; }
+  .done a { color: var(--muted-foreground, #71717a); text-decoration: line-through; }
+  .who { font-size: 0.8rem; color: var(--muted-foreground, #71717a); }
+  .count { font-size: 0.85rem; color: var(--muted-foreground, #71717a); }
+  .added { padding: 0.6rem 0.8rem; border-radius: 0.5rem; background: color-mix(in oklab, var(--success, green) 14%, white); color: color-mix(in oklab, var(--success, green) 60%, black); font-weight: 600; }
+  .hint { margin: 0; font-size: 0.8rem; color: var(--muted-foreground, #71717a); }
+</style>
+<tasks-page tasks={[]} clients={[]} added="">
+  <div class="page">
+    <page-header heading="Tasks" subtitle="Tap the circle when one's done."></page-header>
+    <p zb-if={added} class="added" role="status">Added “{added}”.</p>
+    <div class="tabs" role="group" aria-label="Show">
+      <zb-each items={tabs} as="tab" key={tab.id}>
+        <button
+          type="button"
+          aria-pressed={filter === tab.id ? "true" : "false"}
+          onclick={() => (filter = tab.id)}
+        >{tab.label} · {counts[tab.id]}</button>
+      </zb-each>
+    </div>
+    <p class="count">{shown.length} {shown.length === 1 ? "task" : "tasks"}</p>
+    <empty-state
+      zb-if={shown.length === 0}
+      heading="No tasks here"
+      body="Try another tab, or add one below."
+    ></empty-state>
+    <ul zb-else>
+      <zb-each items={shown} as="task" key={task.id}>
+        <li class:done={task.done}>
+          <form method="post" action="/tasks/{task.id}/toggle">
+            <button
+              class="tick"
+              aria-pressed={task.done ? "true" : "false"}
+              aria-label="Done: {task.title}"
+            >{task.done ? "✓" : ""}</button>
+          </form>
+          <span class="body">
+            <a href="/tasks/{task.id}">{task.title}</a>
+            <span class="who">{task.clientName}</span>
+          </span>
+          <status-badge status={task.done ? "done" : task.priority}></status-badge>
+        </li>
+      </zb-each>
+    </ul>
+    <section class="panel" id="add" aria-labelledby="add-heading">
+      <h2 id="add-heading">Add a task</h2>
+      <form method="post" action="/tasks" class="field-group">
+        <div class="field">
+          <label for="task-title">What needs doing</label>
+          <input
+            id="task-title"
+            name="title"
+            required
+            maxlength="120"
+            placeholder="Call the bank about the account"
+            value={title}
+            oninput={(event) => (title = event.target.value)}
+          >
+        </div>
+        <div class="field">
+          <label for="task-client">For</label>
+          <select id="task-client" name="client">
+            <option value="">No client</option>
+            <zb-each items={clients} as="client" key={client.id}><option value={client.id}>{client.name}</option></zb-each>
+          </select>
+        </div>
+        <div class="field">
+          <label for="task-due">Due</label>
+          <input id="task-due" name="due" type="date">
+        </div>
+        <div class="field">
+          <label for="task-priority">Priority</label>
+          <select id="task-priority" name="priority">
+            <option value="low">Low</option>
+            <option value="normal" selected>Normal</option>
+            <option value="high">High</option>
+          </select>
+        </div>
+        <p class="hint">{title.length}/120</p>
+        <button class="button" disabled={title.trim().length === 0}>Add task</button>
+      </form>
+    </section>
+  </div>
+</tasks-page>
