@@ -18,7 +18,7 @@ Three low-severity findings from a security audit of 6.0.6. None runs script, re
 
 ### Fixed
 
-- **`@zubra/native` lays pages out as Chrome does in more places.** A table's rows share their columns, and one too wide scrolls sideways; a grid item goes in the column it names, and `auto-fit` counts the columns that fit the grid's own room; list markers hang outside their text; a link with padding stays in its sentence; `position: sticky` takes `bottom`; CSS counters number their steps; checkboxes take their page's size and drawing; a percentage height in a box as tall as its content is no height (it could make a page millions of pixels tall); and Android no longer drops the last word of a button or a tab.
+- **`@zubra/native` lays pages out as Chrome does in more places.** A table's rows share their columns, and one too wide scrolls sideways; a grid item goes in the column it names, and `auto-fit` counts the columns that fit the grid's own room; list markers hang outside their text; a link with padding stays in its sentence; `position: sticky` takes `bottom`; CSS counters number their steps; checkboxes take their page's size and drawing; a percentage height in a box as tall as its content is no height (it could make a page millions of pixels tall); Android no longer drops the last word of a button or a tab; a transformed `<svg>` is drawn transformed; and an animation that starts while the page is being drawn logs no error.
 - **The landing page's live links answer again.** The Front Desk card now links the salon at salon.potomac.solutions, since its GitHub Pages address no longer answers.
 
 ## 6.0.6 — 2026-11-24
