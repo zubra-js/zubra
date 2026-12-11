@@ -96,7 +96,7 @@ description: "Zubra compiles a file of HTML, a script and styles into a standard
 
 <section class="wrap" id="beyond">
   <h2>Beyond the browser, if you want it</h2>
-  <p class="section-lede">Two packages that sit beside the compiler. A component uses them with one line, and the compiler writes the rest.</p>
+  <p class="section-lede">Three packages that sit beside the compiler. A component uses the first two with one line each; the third takes the app you have to a phone.</p>
   <div class="uses">
     <div>
       <h3>Forms that post to the server</h3>
@@ -108,8 +108,13 @@ description: "Zubra compiles a file of HTML, a script and styles into a standard
       {{ "'use collection notes'\nlet text = ''   // kept in IndexedDB" | highlight("javascript") | safe }}
       <p class="note">Survives a reload, follows across tabs, and shares between devices through a log on any server. <a href="{{ '/docs/sync/' | url }}"><code>@zubra/sync</code></a></p>
     </div>
+    <div>
+      <h3>The same app on a phone</h3>
+      {{ "const app = createApp({\n  server: 'https://example.com',\n});\nregisterRootComponent(() =>\n  createElement(ZubraApp, { app }));" | highlight("javascript") | safe }}
+      <p class="note">Your server’s pages on Android and iOS, drawn with native views and no web view. Experimental. <a href="{{ '/docs/native/' | url }}"><code>@zubra/native</code></a></p>
+    </div>
   </div>
-  <p class="more">Both run in the <a href="{{ '/playground/#example=sync' | url }}">playground</a>, and the guide has a chapter on each.</p>
+  <p class="more">The first two run in the <a href="{{ '/playground/#example=sync' | url }}">playground</a>, and the guide has a chapter on each.</p>
 </section>
 
 <section class="wrap start" id="start">

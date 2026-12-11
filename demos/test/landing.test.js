@@ -65,6 +65,12 @@ test('every link from the page into the docs lands on a page that was built', ()
   }
 });
 
+test('the page shows the packages beside the compiler, and links each one\'s docs', () => {
+  const html = page();
+  const section = html.split('id="beyond"')[1]?.split('</section>')[0] ?? '';
+  for (const name of ['actions', 'sync', 'native']) assert.match(section, new RegExp(`/docs/${name}/"><code>@zubra/${name}</code>`), name);
+});
+
 test('the brand files are the shapes the page and the docs draw', () => {
   const brand = (name) => readFileSync(join(repo, 'brand', name), 'utf8');
   const shapes = (svg) => [...svg.matchAll(/ d="([^"]+)"/g)].map((match) => match[1]);

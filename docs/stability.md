@@ -163,7 +163,7 @@ A sibling: needed only for `'use route'` and `'use layout'` components, in an ap
 
 ### `@zubra/native`
 
-A sibling: needed only to run a Zubra app on Android or iOS. New in 6.0 and Experimental throughout: the native DOM, the style engine and the renderer may change in any release while apps find what's missing.
+A sibling: needed only to run a Zubra app on Android or iOS. [A Zubra app on a phone](native.md) has the steps. On npm since 6.0.6, and Experimental throughout: the native DOM, the style engine and the renderer may change in any release while apps find what's missing.
 
 | Entry | Tier | Tested by | Used by |
 |---|---|---|---|

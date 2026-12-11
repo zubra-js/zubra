@@ -160,6 +160,7 @@ Zubra is the compiler and its runtime: `.zb` in, elements, server HTML, typings 
 | `@zubra/actions` | `'use server'` functions over plain form POST | A component owns a form endpoint |
 | `@zubra/sync` | `'use collection'`: state kept in IndexedDB, synced across tabs and devices | A component's state must survive reloads or work offline |
 | `@zubra/router` | `'use route'`: a component served as a page, with a server-only `load` | An app with no host framework needs pages |
+| `@zubra/native` | Your server's pages on Android and iOS, drawn with native views through React Native (experimental) | Your app should be on a phone too |
 | `create-zubra`, the VS Code extension, the registry | A starter, editor support, 26 components to copy | Convenience |
 
 Each sibling is a separate install that the compiler reports by name when a component uses a directive it serves ([why the compiler knows them by name](docs/compared-with-lit-and-stencil.md#why-the-compiler-knows-use-server-and-use-collection-by-name)). A compiler alone, with `zubra compile --emit element`, is one file and no dependency.
@@ -168,7 +169,7 @@ Each sibling is a separate install that the compiler reports by name when a comp
 
 - **[The guide](docs/guide/README.md)**: a tutorial from a first component to server rendering, forms and local state, with pages for React, Vue, Svelte and Angular developers.
 - **[The reference](docs/reference.md)**: every rule of the format and the tools. [Writing a component](docs/reference.md#writing-a-component), [JSX components](docs/reference.md#jsx-components), [Directives](docs/reference.md#directives), [Classes, styles, events and references](docs/reference.md#classes-styles-events-and-references), [Script, state and hooks](docs/reference.md#script-state-and-hooks), [Async data](docs/reference.md#async-data), [Slots](docs/reference.md#slots), [Styles](docs/reference.md#styles), [Events](docs/reference.md#events), [Components using components](docs/reference.md#components-using-components), [Forms](docs/reference.md#forms), [Context](docs/reference.md#context), [Server rendering and hydration](docs/reference.md#server-rendering-and-hydration), [Using components in an app](docs/reference.md#using-components-in-an-app), [Sharing components](docs/reference.md#sharing-components), [Moving in from React](docs/reference.md#moving-in-from-react), [Editors and tooling without Rust](docs/reference.md#editors-and-tooling-without-rust), [One file, no runtime: `--emit element`](docs/reference.md#one-file-no-runtime---emit-element), [Describing components to tools](docs/reference.md#describing-components-to-tools), [Safety](docs/reference.md#safety), [Install the CLI without Node or Rust](docs/reference.md#install-the-cli-without-node-or-rust), [The CLI](docs/reference.md#the-cli), [Standards](docs/reference.md#standards).
-- **Topics**: [server rendering](docs/server-rendering.md), [Actions](docs/actions.md), [Sync](docs/sync.md), [the router](docs/router.md), [TypeScript](docs/typescript.md), [security](docs/security.md), [performance](docs/performance.md), [browser support](docs/browser-support.md), [editor support](docs/editor-support.md) and [the framework matrix](docs/framework-matrix.md).
+- **Topics**: [server rendering](docs/server-rendering.md), [Actions](docs/actions.md), [Sync](docs/sync.md), [the router](docs/router.md), [native apps](docs/native.md), [TypeScript](docs/typescript.md), [security](docs/security.md), [performance](docs/performance.md), [browser support](docs/browser-support.md), [editor support](docs/editor-support.md) and [the framework matrix](docs/framework-matrix.md).
 - **[Stability](docs/stability.md)**: what 6.x promises, and every package's tier. **[Migrating to 6.0](docs/migrating-to-6.0.md)**: the move from 5.x.
 - `CHANGELOG.md` for what each release changed.
 
@@ -194,6 +195,7 @@ Browser support: `docs/browser-support.md`.
 - `compiler/`: `@zubra/compiler`, the compiler as WebAssembly; `wasm/` is its Rust shim.
 - `server/`: `@zubra/server`, components rendered by Express, Fastify, Hono, any template engine and edge workers.
 - `actions/`, `sync/`, `router/`: the siblings `@zubra/actions` (`'use server'`), `@zubra/sync` (`'use collection'`) and `@zubra/router` (`'use route'`).
+- `native/`: `@zubra/native`, a Zubra app on Android and iOS (experimental), with a native DOM and style engine drawn by React Native.
 - `sync-server/`: `zubra-sync`, the Sync log as one Rust binary, for servers that aren't Node.
 - `clients/`: the Python, Ruby and PHP packages that render components from those servers.
 - `macros/`: `include_zb!`, a component compiled at `cargo build` and embedded in a Rust server (experimental, not published).
@@ -221,6 +223,7 @@ cargo clippy --all-targets --locked -- -D warnings
 (cd server && npm ci && npm test)        # @zubra/server: Express, Fastify, Hono, template engines, the edge
 (cd actions && npm ci && npm test)       # 'use server': the contract, the adapters, with and without JavaScript
 (cd router && npm ci && npm test)        # 'use route': the table, layouts, load, pages in Chromium
+(cd native && npm ci && npm test)        # @zubra/native, with React Native stubbed
 (cd sync && npm ci && npm test)          # 'use collection': reloads, tabs, devices, in Chromium
 (cd sync && npm run test:binary)         # the same, against zubra-sync (cargo build -p zubra-sync first)
 (cd prettier-plugin && npm ci && npm test)  # the Prettier plugin
