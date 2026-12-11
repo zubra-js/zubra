@@ -2,7 +2,14 @@
 
 A Zubra app on Android and iOS, drawn with native views. The app's own server renders its pages as it does for a browser; the phone hydrates them with the components bundled into the app and draws them with React Native. Links and forms go back to the server, so `load`, actions, sign-in and the rest of the server stay as they are.
 
-> Experimental, and not on npm yet: install it from this repository (`native/`). It runs the compiler's `abi: 5` output, which is frozen for 6.x, and needs nothing new from Zubra itself.
+> Experimental: it may change in any release. It runs the compiler's `abi: 5` output, which is frozen for 6.x, and needs nothing new from Zubra itself.
+
+In an Expo app:
+
+```sh
+npm install @zubra/native @zubra/runtime @zubra/compiler
+npx expo install react-native-svg react-native-safe-area-context   # optional: icons, and room for the notch
+```
 
 ```js
 // index.js of an Expo app
@@ -25,7 +32,7 @@ const { withZubra } = require('@zubra/native/metro');
 module.exports = withZubra(getDefaultConfig(__dirname));
 ```
 
-[`examples/native`](../examples/native) is a whole one: a server-rendered app in potomac-hq's shape and the Expo app that shows it, with the steps to open it on your phone. Potomac HQ's own phone app (all 238 of its components, sign-in and the admin's Home) is built the same way.
+[`examples/native`](https://github.com/zubra-js/zubra/tree/main/examples/native) is a whole one: a server-rendered app in potomac-hq's shape and the Expo app that shows it, with the steps to open it on your phone. Potomac HQ's own phone app (all 238 of its components, sign-in and the admin's Home) is built the same way.
 
 ## How it works
 
@@ -75,7 +82,7 @@ Compiles `.zb` files and pins `react`, `react-native`, `expo` and `@zubra/runtim
 
 ## Previews
 
-`npm run preview -- <server> <components folder> <out folder> <path>…` draws pages as the phone would, through react-native-web, into HTML pages at a phone's width: what the app will show, without a phone. With the example's server running, `npm run preview -- http://localhost:3000 ../examples/native/components /tmp/preview / /tasks`. A `!module.js` among the paths runs that module's default export with the app (to sign in first, say).
+In a checkout of the repository, `npm run preview -- <server> <components folder> <out folder> <path>…` draws pages as the phone would, through react-native-web, into HTML pages at a phone's width: what the app will show, without a phone. With the example's server running, `npm run preview -- http://localhost:3000 ../examples/native/components /tmp/preview / /tasks`. A `!module.js` among the paths runs that module's default export with the app (to sign in first, say).
 
 ## What doesn't work yet
 

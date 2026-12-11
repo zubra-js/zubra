@@ -144,7 +144,7 @@ test('the 6.0.0 release notes include the release candidate', { skip: version !=
 // npm's trusted publishing and provenance check the package against the repository it was built in:
 // a package whose repository.url doesn't match is refused (as a 404).
 // The packages scripts/publish.mjs publishes.
-const PUBLISHED = ['runtime', 'compiler', 'server', 'plugin', 'editors/language-server', 'create', 'sync', 'actions', 'router'];
+const PUBLISHED = ['runtime', 'compiler', 'server', 'plugin', 'editors/language-server', 'create', 'sync', 'actions', 'router', 'native'];
 
 test('every published package names this repository and its folder', () => {
   for (const path of PUBLISHED) {

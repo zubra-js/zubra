@@ -3,6 +3,7 @@
 // Other files go straight to that transformer.
 'use strict';
 
+const { readFileSync } = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
@@ -53,7 +54,11 @@ module.exports.transform = async function transform(params) {
 module.exports.getCacheKey = function getCacheKey() {
   const own = require('../package.json').version;
   let compilerVersion = 'none';
-  try { compilerVersion = require(require.resolve('@zubra/compiler/package.json', { paths: [process.cwd(), __dirname] })).version; } catch { /* reported at compile */ }
+  try {
+    // Read beside its entry: the compiler's `exports` don't offer its package.json.
+    const entry = require.resolve('@zubra/compiler', { paths: [process.cwd(), __dirname] });
+    compilerVersion = JSON.parse(readFileSync(path.join(path.dirname(entry), 'package.json'), 'utf8')).version;
+  } catch { /* reported at compile */ }
   const up = upstreamTransformer();
   return ['zubra-native', own, compilerVersion, up.getCacheKey ? up.getCacheKey() : ''].join(':');
 };

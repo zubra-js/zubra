@@ -10,17 +10,20 @@ import { InputEvent, Event } from '../dom/events.js';
 
 const h = React.createElement;
 
-function optional(load) {
-  try {
-    return load();
-  } catch {
-    return null;
-  }
-}
-// Metro bundles these when the app has them; elsewhere the require fails quietly.
-let dateLibrary = optional(() => require('@react-native-community/datetimepicker'));
-let documentLibrary = optional(() => require('expo-document-picker'));
-let imageLibrary = optional(() => require('expo-image-picker'));
+// Metro bundles these when the app has them; elsewhere the require fails quietly. Each is in a try
+// of its own, right here: Metro counts a require as optional only when it's written inside one.
+let dateLibrary = null;
+let documentLibrary = null;
+let imageLibrary = null;
+try {
+  dateLibrary = require('@react-native-community/datetimepicker');
+} catch { /* not installed */ }
+try {
+  documentLibrary = require('expo-document-picker');
+} catch { /* not installed */ }
+try {
+  imageLibrary = require('expo-image-picker');
+} catch { /* not installed */ }
 
 /** Use these libraries (tests, or an app that loads them its own way). */
 export function usePickerLibraries({ date, documents, images } = {}) {

@@ -25,7 +25,9 @@
     "@react-native-community/datetimepicker": ">=8",
     "expo-document-picker": ">=13",
     "expo-image-picker": ">=16",
-    "@react-native-async-storage/async-storage": ">=2"
+    "@react-native-async-storage/async-storage": ">=2",
+    "react-native-safe-area-context": ">=5",
+    "react-native-url-polyfill": ">=2"
   },
   "peerDependenciesMeta": {
     "react-native-svg": {
@@ -41,6 +43,12 @@
       "optional": true
     },
     "@react-native-async-storage/async-storage": {
+      "optional": true
+    },
+    "react-native-safe-area-context": {
+      "optional": true
+    },
+    "react-native-url-polyfill": {
       "optional": true
     }
   },
