@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { wake } from '../wake.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, '../..');
@@ -150,15 +151,8 @@ test('every app built with Zubra elsewhere has a card that opens it live (https)
 test('every hosted demo, and every app built with Zubra elsewhere, answers 200 (skipped offline)', async (t) => {
   const { demos } = await import('../list.js');
   const { builtWith } = await import('../built-with.js');
-  // A demo that has slept starts on the first request: that one can take a while.
-  const answers = await Promise.all([...demos.filter((demo) => demo.live), ...builtWith].map(async (demo) => {
-    try {
-      const response = await fetch(demo.live, { redirect: 'manual', signal: AbortSignal.timeout(90_000) });
-      return { demo, status: response.status };
-    } catch (error) {
-      return { demo, error };
-    }
-  }));
+  // A demo that has slept answers 502, 503 or 504 while it starts: woken first, for up to two minutes.
+  const answers = await Promise.all([...demos.filter((demo) => demo.live), ...builtWith].map(async (demo) => ({ demo, ...(await wake(demo.live)) })));
   const unreachable = answers.filter((answer) => answer.error);
   if (unreachable.length === answers.length) return t.skip(`offline: ${unreachable[0].error.cause?.code ?? unreachable[0].error.message}`);
   for (const { demo, status, error } of answers) assert.equal(status, 200, `${demo.id} (${demo.live}): ${error?.cause?.code ?? error?.message ?? status}`);
