@@ -340,6 +340,95 @@ const serve = (pages) => async (url) => {
   return response;
 };
 
+/** A server of `pages` that writes down each path asked for, and fails a path once if told to. */
+function counting(pages, { failOnce = new Set() } = {}) {
+  const asked = [];
+  const fetch = async (url) => {
+    const path = new URL(url).pathname;
+    asked.push(path);
+    if (failOnce.delete(path)) throw new TypeError('Network request failed');
+    return serve(pages)(url);
+  };
+  return { asked, fetch };
+}
+
+/** The app at `/` drawn, with its links' handlers to touch. */
+async function drawn(app) {
+  await app.start();
+  let renderer;
+  await act(async () => { renderer = TestRenderer.create(React.createElement(DocumentView, { document: app.document, engine: app.engine })); await settle(); });
+  const link = (text) => renderer.root.findAll((n) => n.props.accessibilityRole === 'link' && n.props.onPressIn && textOf(n) === text)[0];
+  const touch = (text) => act(async () => { link(text).props.onPressIn(); await settle(); });
+  const tap = async (text, until) => {
+    await act(async () => { link(text).props.onPress(); });
+    for (let i = 0; i < 50 && !document.body.textContent.includes(until); i++) await act(async () => { await settle(); });
+  };
+  return { renderer, touch, tap };
+}
+
+const LINKS = '<a href="/b">B</a> <a href="/c" target="_blank">C</a> <a href="/d" download>D</a> <a href="https://elsewhere.example/">E</a> <a href="#top">Top</a>';
+
+test('a finger on a link starts its page loading; the tap shows it without asking again', async () => {
+  const { asked, fetch } = counting({ '/': LINKS, '/b': '<p>page b</p>' });
+  const app = createApp({ server: 'https://hq.example/', fetch, openExternal: () => {} });
+  const { renderer, touch, tap } = await drawn(app);
+  asked.length = 0;
+  await touch('B');
+  await touch('B');
+  assert.deepEqual(asked, ['/b'], 'asked for while the finger is down, once for two touches');
+  await tap('B', 'page b');
+  assert.equal(app.state.url, 'https://hq.example/b');
+  assert.deepEqual(asked, ['/b'], 'and only then');
+  // Shown once: going there again asks the server again.
+  await act(async () => { await app.navigate('/'); await app.navigate('/b'); });
+  assert.deepEqual(asked, ['/b', '/', '/b']);
+  renderer.unmount();
+});
+
+test('nothing is loaded ahead for a link that opens elsewhere, downloads, leaves the site or stays on the page', async () => {
+  const { asked, fetch } = counting({ '/': LINKS });
+  const app = createApp({ server: 'https://hq.example/', fetch, openExternal: () => {} });
+  const { renderer, touch } = await drawn(app);
+  asked.length = 0;
+  for (const text of ['C', 'D', 'E', 'Top']) await touch(text);
+  assert.deepEqual(asked, []);
+  renderer.unmount();
+});
+
+test('an app can turn loading ahead off', async () => {
+  const { asked, fetch } = counting({ '/': LINKS });
+  const app = createApp({ server: 'https://hq.example/', fetch, prefetch: false });
+  const { renderer, touch } = await drawn(app);
+  asked.length = 0;
+  await touch('B');
+  assert.deepEqual(asked, []);
+  renderer.unmount();
+});
+
+test('a page loaded ahead that failed, or is a while old, is asked for again on the tap', async () => {
+  const { asked, fetch } = counting({ '/': LINKS, '/b': '<p>page b</p>' }, { failOnce: new Set(['/b']) });
+  const app = createApp({ server: 'https://hq.example/', fetch });
+  const { renderer, touch, tap } = await drawn(app);
+  asked.length = 0;
+  await touch('B');
+  await tap('B', 'page b');
+  assert.equal(app.state.status, 'ready', app.state.error?.stack);
+  assert.deepEqual(asked, ['/b', '/b'], 'the failed one asked again');
+  await act(async () => { await app.navigate('/'); });
+  await act(async () => { await settle(); });
+  asked.length = 0;
+  await touch('B');
+  const now = Date.now;
+  Date.now = () => now() + 60_000;
+  try {
+    await tap('B', 'page b');
+  } finally {
+    Date.now = now;
+  }
+  assert.deepEqual(asked, ['/b', '/b'], 'a minute later: asked again');
+  renderer.unmount();
+});
+
 test('a link’s fragment is kept in the address, where the page’s components read it', async () => {
   const app = createApp({ server: 'https://hq.example/', fetch: serve({ '/': '<p>home</p>', '/b': '<p id="add">b</p>' }) });
   await app.start();

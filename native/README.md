@@ -65,6 +65,7 @@ module.exports = withZubra(getDefaultConfig(__dirname));
 - `openExternal(url)`: links off the site (the phone's browser by default).
 - `storage`: `true` (or an AsyncStorage-like object) keeps `localStorage` between launches, restored before the first page: `@react-native-async-storage/async-storage`, an optional peer.
 - `scripts`: `{ '/assets/page.js': ({ url, document }) => … }`, bundled stand-ins for page scripts, run once the page is in place.
+- `prefetch`: `false` to ask for a link's page only when it's tapped. By default it's asked for as soon as a finger is on the link, and the tap shows it. Turn it off for a site whose links change something on a plain visit.
 
 It returns `{ document, engine, state, subscribe, navigate, submit, reload, back, start }`.
 

@@ -135,6 +135,66 @@ test('elements that match the same rules under the same style share it; one that
   assert.equal(viewStyle(cells[1], engine).marginTop, 1);
 });
 
+/** How many times styling `element` climbs from one of its ancestors to the next. */
+function climbs(engine, element) {
+  const ancestors = [];
+  for (let at = element.parentNode; at?.nodeType === 1; at = at.parentNode) ancestors.push(at);
+  const parents = ancestors.map((at) => at.parentNode);
+  let reads = 0;
+  ancestors.forEach((at, i) => Object.defineProperty(at, 'parentNode', { configurable: true, get() { reads++; return parents[i]; } }));
+  engine.epoch++;
+  const computed = engine.compute(element, null);
+  ancestors.forEach((at, i) => { delete at.parentNode; at.parentNode = parents[i]; });
+  return { computed, reads };
+}
+
+test('a rule that needs an ancestor class, id or tag no ancestor has is passed over without climbing the page', () => {
+  // A hundred rules like `.missing-7 span`, against a span a hundred elements deep: each would
+  // otherwise look at every ancestor for its class.
+  const rules = Array.from({ length: 100 }, (_, i) => `.missing-${i} span { color: red; } nav-${i} span { color: red; }`).join('\n');
+  const { engine } = styled(`${rules}\n.outer span { color: blue; }`, `<div class="outer">${'<div>'.repeat(100)}<span>deep</span>`, 'span');
+  const { computed, reads } = climbs(engine, document.querySelector('span'));
+  assert.equal(textStyle(computed, engine).color, 'rgb(0, 0, 255)', 'the rule whose ancestor is there still matches');
+  assert.ok(reads < 1000, `climbed ${reads} times`);
+});
+
+test('a component’s @scope is looked for only where the component is', () => {
+  // The compiler writes a light-DOM component's CSS as `@scope (its-tag) to (…)`.
+  const rules = Array.from({ length: 100 }, (_, i) => `@scope (x-card-${i}) to ([data-zb-slotted="x-card-${i}"]) { span { color: red; } }`).join('\n');
+  const { engine } = styled(`${rules}\n@scope (x-page) { span { color: blue; } }`, `<x-page>${'<div>'.repeat(100)}<span>deep</span></x-page>`, 'span');
+  const { computed, reads } = climbs(engine, document.querySelector('span'));
+  assert.equal(textStyle(computed, engine).color, 'rgb(0, 0, 255)', 'its own component’s scope still styles it');
+  assert.ok(reads < 1000, `climbed ${reads} times`);
+});
+
+test('rules that need an ancestor match through ids, child and sibling steps, and a shadow host', () => {
+  const css = '#top .a > .b i { color: red; } .x + .y i { margin-top: 3px; } .host-side i { margin-left: 4px; } .none .y i { margin-right: 5px; }';
+  const { engine } = styled(css, '<div id="top"><div class="a"><div class="b"><div class="x"></div><div class="y"><p><i>i</i></p></div></div></div></div><div class="host-side"><x-box></x-box></div>', 'i');
+  const i = document.querySelector('i');
+  const view = viewStyle(engine.compute(i, null), engine);
+  assert.equal(textStyle(engine.compute(i, null), engine).color, 'rgb(255, 0, 0)');
+  assert.equal(view.marginTop, 3, 'the sibling step’s');
+  assert.equal(view.marginRight, undefined, 'no .none above it');
+  // A shadow root's own rule climbs to its host and past it, as the matcher does.
+  const host = document.querySelector('x-box');
+  host.attachShadow({ mode: 'open' }).innerHTML = '<style>.host-side i { margin-left: 4px; }</style><p><i>in</i></p>';
+  engine.epoch++;
+  assert.equal(viewStyle(engine.compute(host.shadowRoot.querySelector('i'), null), engine).marginLeft, 4);
+});
+
+test('a scope’s root can be the element itself, an ancestor by tag, or a shadow host', () => {
+  const css = '@scope (p) { :scope { color: red; } } @scope (section.box) { b { margin-top: 2px; } } @scope (x-host) { b { margin-left: 6px; } } @scope (aside) { b { margin-right: 7px; } }';
+  const { engine } = styled(css, '<section class="box"><p><b>b</b></p></section><x-host></x-host>', 'b');
+  assert.equal(textStyle(engine.compute(document.querySelector('p'), null), engine).color, 'rgb(255, 0, 0)');
+  const view = viewStyle(engine.compute(document.querySelector('b'), null), engine);
+  assert.equal(view.marginTop, 2);
+  assert.equal(view.marginRight, undefined, 'no aside around it');
+  const host = document.querySelector('x-host');
+  host.attachShadow({ mode: 'open' }).innerHTML = '<p><b>in</b></p>';
+  engine.epoch++;
+  assert.equal(viewStyle(engine.compute(host.shadowRoot.querySelector('b'), null), engine).marginLeft, 6);
+});
+
 test('a sheet adopted later, or a screen turned, styles the next elements by the rules then in force', () => {
   const { engine } = styled('p { color: red; } @media (min-width: 600px) { p { color: blue; } }', '<p>a</p>', 'p');
   const p = document.querySelector('p');
