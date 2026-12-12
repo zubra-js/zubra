@@ -123,10 +123,12 @@ function indexRules(sheets, media, before = null) {
     for (const rule of sheet.rules) {
       if (rule.starting) index.starting = true;
       if (!rule.supports || !rule.media.every(holds)) continue;
+      if (rule.scope?.root && !('rootKeys' in rule.scope)) rule.scope.rootKeys = scopeKeys(rule.scope.root);
       const layer = rule.layer === null ? Infinity : rank.get(rule.layer) ?? layers.length;
       for (const complex of rule.selector) {
         index.place.push(...(complex.dependents ??= dependents(complex)));
         index.press.push(...(complex.pressables ??= pressables(complex)));
+        complex.above ??= ancestorKeys(complex);
         const subject = complex.compounds[complex.compounds.length - 1];
         const of = subject.pseudoElement ? index[subject.pseudoElement] : index.element;
         // (::placeholder, ::marker, ::selection: nothing a phone draws.)
@@ -139,6 +141,51 @@ function indexRules(sheets, media, before = null) {
     }
   });
   return index;
+}
+
+/** The tag, classes and id a compound asks of an element, as keysOf() names them. */
+function compoundKeys(compound) {
+  const keys = [];
+  for (const test of compound.tests) {
+    if (test.kind === 'tag') keys.push(test.name);
+    else if (test.kind === 'class') keys.push(`.${test.name}`);
+    else if (test.kind === 'id') keys.push(`#${test.name}`);
+  }
+  return keys;
+}
+
+/**
+ * The tags, classes and ids a selector needs on the element's ancestors (`.nav a` needs `.nav`
+ * above it), or null: those of the compounds a descendant or child step climbs to, up to the
+ * first sibling step. Every one must be somewhere above an element for the selector to match it.
+ */
+function ancestorKeys(complex) {
+  const keys = [];
+  for (let i = complex.compounds.length - 2; i >= 0; i--) {
+    const combinator = complex.combinators[i];
+    if (combinator !== ' ' && combinator !== '>') break;
+    keys.push(...compoundKeys(complex.compounds[i]));
+  }
+  return keys.length ? keys : null;
+}
+
+/** What an `@scope` root needs of the element or an ancestor: for each selector it lists, one to be met. */
+function scopeKeys(root) {
+  return root.map((complex) => compoundKeys(complex.compounds[complex.compounds.length - 1]));
+}
+
+/** The tags, classes and ids of every element above `element`, through shadow roots to their hosts. */
+function keysAbove(element) {
+  const keys = new Set();
+  for (let at = element.parentNode; at; at = at.parentNode ?? null) {
+    if (at.nodeType === 11) { at = at.host; if (!at) break; }
+    if (at.nodeType !== 1) break;
+    keys.add(at.localName);
+    const id = at._attr('id');
+    if (id) keys.add(`#${id}`);
+    for (const name of classesOf(at)) keys.add(`.${name}`);
+  }
+  return keys;
 }
 
 /** The keys an element's rules are indexed under. */
@@ -241,6 +288,7 @@ export class StyleEngine {
     if (element._shadowRoot) indexes.push(this._shadowIndex(element._shadowRoot, true));
     const keys = keysOf(element);
     const matched = [];
+    let above = null; // keysAbove(element), once a rule asks
     for (const index of indexes) {
       const rules = index[pseudo ?? 'element'];
       if (!rules.size) continue;
@@ -250,8 +298,17 @@ export class StyleEngine {
         for (const entry of list) {
           const { rule, complex, shadow, hostOf } = entry;
           if (rule.starting && !starting) continue;
+          if (complex.above) {
+            above ??= keysAbove(element);
+            if (!complex.above.every((key) => above.has(key))) continue;
+          }
           let scope = null;
           if (rule.scope) {
+            // A root no ancestor (nor the element) could be: no climbing to look for it.
+            if (rule.scope.rootKeys) {
+              above ??= keysAbove(element);
+              if (!rule.scope.rootKeys.some((needs) => needs.every((key) => above.has(key) || keys.includes(key)))) continue;
+            }
             scope = rule.scope.root ? closestMatching(element, rule.scope.root) : (shadow ?? null);
             if (rule.scope.root && !scope) continue;
           }

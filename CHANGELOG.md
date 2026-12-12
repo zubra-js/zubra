@@ -2,6 +2,12 @@
 
 All notable changes. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/): from 1.0.0, the authoring formats, the CLI and the runtime's public API change incompatibly only in a new major version.
 
+## Unreleased
+
+### Changed
+
+- **`@zubra/native` changes pages faster.** Styling an element no longer climbs the page for a rule that needs an ancestor's class, id or tag (`.nav a`), or for a component's `@scope (its-tag)`, when no ancestor has it: each element's ancestors are read once, not once for each such rule. And a link's page is asked for as soon as a finger is on it, so it's on its way before the tap ends. On an Android emulator, with HQ's pages in a production bundle, styling a page takes about a third of the time it did and a tap shows the next page in about 200 ms instead of about 320. A page loaded ahead is used once, within five seconds, and never for a link that downloads, opens elsewhere, leaves the site or stays on the page; `createApp({ prefetch: false })` turns it off, for a site whose links change something.
+
 ## 6.0.7 — 2026-12-11
 
 ### Security

@@ -23,6 +23,8 @@ import { StyleEngine } from './style/cascade.js';
  * - `headers`: sent with every request (an API key, a client marker).
  * - `fetch`: the fetch to use (defaults to the global one).
  * - `openExternal(url)`: what happens to a link off the site (React Native's Linking).
+ * - `prefetch`: `false` to ask for a link's page only once it's tapped, not as soon as a finger is
+ *   on it (for a site whose links change something on the server).
  */
 export function createApp(options = {}) {
   const document = globalThis.document;
@@ -201,6 +203,31 @@ export function createApp(options = {}) {
 
   // ---- navigation ------------------------------------------------------------------------------
 
+  // A link's page, asked for while the finger is still on it, for the tap to show: once, and only
+  // while it's fresh.
+  const AHEAD_MS = 5000;
+  let ahead = null;
+  const pageOf = (url) => url.split('#')[0];
+
+  function prefetch(link) {
+    if (options.prefetch === false || !server) return;
+    const target = link.getAttribute('target');
+    if (link.hasAttribute('download') || (target && !['_self', '_top', '_parent'].includes(target))) return;
+    const url = link.href;
+    if (!url || !sameSite(url)) return;
+    const here = globalThis.location?.href;
+    if (here && pageOf(url) === pageOf(here) && url.includes('#')) return; // a place on this page
+    if (ahead?.page === pageOf(url) && Date.now() - ahead.at < AHEAD_MS) return;
+    ahead = { page: pageOf(url), at: Date.now(), response: request(pageOf(url)).catch(() => null) };
+  }
+
+  /** The page asked for ahead for `url`, if there's one fresh: taken, so it's shown once. */
+  function takeAhead(url) {
+    const was = ahead;
+    ahead = null;
+    return was && was.page === pageOf(url) && Date.now() - was.at < AHEAD_MS ? was.response : null;
+  }
+
   const sameSite = (url) => {
     const u = new URL(url);
     return server ? u.origin === server.origin : u.origin === new URL(base()).origin;
@@ -228,7 +255,8 @@ export function createApp(options = {}) {
     set({ status: 'loading', error: null });
     try {
       if (server) {
-        const response = await request(url);
+        const early = reload ? null : await takeAhead(url);
+        const response = early ?? await request(url);
         if (mine !== generation) return;
         if (history === 'push') globalThis.history._keepScroll();
         // (A redirect that names no fragment keeps the link's.)
@@ -328,6 +356,7 @@ export function createApp(options = {}) {
     return navigate(href, { history: info.history ?? 'push', reload: info.reload });
   };
   document._submit = (form, submitter) => submit(form, submitter);
+  document._prefetch = prefetch;
   document._onInvalid = (control, message) => {
     const name = control.labels?.[0]?.textContent.trim() || control.getAttribute('aria-label');
     set({ notice: { text: name ? `${name}: ${message}` : message } });

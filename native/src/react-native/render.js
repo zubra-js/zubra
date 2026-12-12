@@ -77,6 +77,9 @@ function press(engine, node, on) {
   for (let up = node; up; up = up.parentNode ?? up.host) if (up.nodeType === 1) chain.push(up);
   doc._pressed = chain;
   mark(chain, true);
+  // A link under the finger: its page can be on its way before the finger lifts.
+  const link = chain.find((element) => element.localName === 'a' && element.hasAttribute('href'));
+  if (link) doc._prefetch?.(link);
 }
 
 /** The handlers that press a node (one that's disabled can't be, but its tap may be what disabled it). */
