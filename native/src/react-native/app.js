@@ -4,8 +4,20 @@
 import React from 'react';
 import { Dimensions, Platform, View, Text, Pressable, BackHandler, Linking, StatusBar, AccessibilityInfo, StyleSheet, useWindowDimensions, useColorScheme } from 'react-native';
 import { DocumentView } from './render.js';
+import { useNotificationTaps } from './notifications.js';
 
 const h = React.createElement;
+
+// The phone in navigator.userAgent and .platform, as a browser names its system ("Android 15",
+// "iPhone OS 18"): a page that says which device something is on can.
+{
+  const navigator = globalThis.navigator;
+  const agent = Platform.OS === 'android' ? `Mozilla/5.0 (Linux; Android ${Platform.Version}) ZubraNative` : Platform.OS === 'ios' ? `Mozilla/5.0 (iPhone; CPU iPhone OS ${String(Platform.Version).replace(/\./g, '_')} like Mac OS X) ZubraNative` : null;
+  if (navigator && agent && (navigator.userAgent === 'ZubraNative' || navigator.userAgent === undefined)) {
+    try { Object.defineProperty(navigator, 'userAgent', { value: agent, configurable: true }); } catch { /* fixed */ }
+    try { Object.defineProperty(navigator, 'platform', { value: Platform.OS === 'ios' ? 'iPhone' : 'Linux armv8l', configurable: true }); } catch { /* fixed */ }
+  }
+}
 
 let safeArea = null;
 try {
@@ -27,6 +39,8 @@ export function ZubraApp({ app, style, loading: Loading, error: ErrorScreen }) {
   const scheme = useColorScheme();
   const reducedMotion = useReducedMotion();
   React.useEffect(() => app.subscribe(setState), [app]);
+  // A tapped alert opens its page here.
+  useNotificationTaps(app);
   React.useEffect(() => { app.openExternal ??= openExternal; }, [app]);
   React.useEffect(() => {
     if (app.state.status === 'idle') app.start();

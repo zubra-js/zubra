@@ -32,7 +32,9 @@
     "react-native-safe-area-context": ">=5",
     "react-native-svg": ">=15",
     "react-native-url-polyfill": ">=2",
-    "react-native-webview": ">=13"
+    "react-native-webview": ">=13",
+    "expo-notifications": ">=0.28",
+    "expo-constants": ">=16"
   },
   "peerDependenciesMeta": {
     "react-native-svg": {
@@ -69,6 +71,12 @@
       "optional": true
     },
     "expo-file-system": {
+      "optional": true
+    },
+    "expo-notifications": {
+      "optional": true
+    },
+    "expo-constants": {
       "optional": true
     }
   },

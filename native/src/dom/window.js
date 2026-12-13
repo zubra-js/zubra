@@ -3,6 +3,7 @@
 // backed by the native DOM. On a phone this runs once, before any component module loads.
 
 import * as canvas from './canvas.js';
+import { installPush } from './push.js';
 import * as nodes from './nodes.js';
 import * as events from './events.js';
 
@@ -362,6 +363,7 @@ export function install({ url = 'http://localhost/', target = globalThis } = {})
   define('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   if (window.navigator == null) define('navigator', {});
   const navigator = window.navigator;
+  installPush(window);
   for (const [key, value] of Object.entries({ language: 'en-US', languages: ['en-US'], onLine: true, platform: 'Android', userAgent: navigator.userAgent ?? 'ZubraNative', clipboard: navigator.clipboard ?? { writeText: () => Promise.resolve(), readText: () => Promise.resolve('') } })) {
     if (navigator[key] === undefined) {
       try { Object.defineProperty(navigator, key, { value, configurable: true }); } catch { /* frozen */ }
