@@ -442,7 +442,15 @@ export function createApp(options = {}) {
     } catch (error) {
       if (mine !== generation) return;
       // (A form marked data-offline="never" needs the connection: it isn't kept.)
-      if (!offline || form.getAttribute('data-offline') === 'never') { set({ status: 'error', error }); return; }
+      // (Nor one whose action the app names in `offline.never`: a payment, an email sent.)
+      const never = options.offline?.never;
+      const path = new URL(action).pathname;
+      const refused = form.getAttribute('data-offline') === 'never'
+        || (never instanceof RegExp ? never.test(path) : typeof never === 'function' ? never(path, form) : false);
+      if (!offline || refused) {
+        set({ status: 'error', error: Object.assign(new Error('You’re offline, and this needs a connection. Try again once you’re back online.'), { cause: error, offline: true }) });
+        return;
+      }
       // No connection: kept, to send when it's back (its files are on the phone already), with
       // what the form showed before it was changed, so it isn't sent over a change made since.
       const page = globalThis.location.href;

@@ -229,3 +229,23 @@ test('data-offline="never" needs the connection; data-offline="always" is sent w
   await act(async () => { await app.flushOffline(); });
   assert.deepEqual(net.posts.map(([path]) => path), ['/log'], 'sent though the page changed: it adds, it doesn’t overwrite');
 });
+
+test('offline.never: what the app names (a payment) isn’t kept, and says it needs a connection', async () => {
+  const net = taskServer();
+  const app = createApp({ server: 'https://hq.example', fetch: net.fetch, offline: { store: memoryStore(), never: /^\/tasks\/\d+$/ } });
+  await act(async () => { await app.start(); });
+  await act(async () => { await app.navigate('/tasks/7'); await settle(); });
+  net.up = false;
+  await act(async () => { app.document.querySelector('form button').click(); await settle(); });
+  await until(() => app.state.status === 'error');
+  assert.equal(app.state.waiting, 0);
+  assert.match(app.state.error.message, /needs a connection/);
+  const byFunction = createApp({ server: 'https://hq.example', fetch: net.fetch, offline: { store: memoryStore(), never: (path) => path.startsWith('/log') } });
+  net.up = true;
+  await act(async () => { await byFunction.start(); });
+  await act(async () => { await byFunction.navigate('/tasks/7'); await settle(); });
+  net.up = false;
+  await act(async () => { byFunction.document.querySelectorAll('form')[2].querySelector('button').click(); await settle(); });
+  await until(() => byFunction.state.status === 'error');
+  assert.equal(byFunction.state.waiting, 0);
+});
