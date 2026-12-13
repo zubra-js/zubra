@@ -55,7 +55,8 @@ input, textarea, select { padding: 1px 2px; border: 1px solid #767676; border-ra
 input[type="checkbox"], input[type="radio"] { margin: 3px; padding: 0; border: none; background-color: transparent; }
 input[type="hidden"] { display: none; }
 textarea { white-space: pre-wrap; }
-img, svg, video, canvas, iframe { display: inline-block; }
+img, svg, video, canvas, iframe, audio { display: inline-block; }
+audio:not([controls]) { display: none; }
 summary { display: list-item; list-style-type: disclosure-closed; }
 details[open] > summary { list-style-type: disclosure-open; }
 details:not([open]) > :not(summary) { display: none; }

@@ -15,6 +15,7 @@ import { InputEvent, Event, KeyboardEvent } from '../dom/events.js';
 import { hasChanged } from '../dom/selectors.js';
 import { viewStyle, textStyle, textLayout, gridColumns, gridRowTracks, displayOf, accentColor } from '../style/native.js';
 import { renderSvg, svgImage } from './svg.js';
+import { CanvasView, VideoView, AudioView, IframeView } from './media.js';
 import { styleOf, animatedStyle } from '../style/motion.js';
 import { length } from '../style/values.js';
 import { PickerInput, isPickerType } from './pickers.js';
@@ -119,6 +120,8 @@ export function trackStyles(engine, document) {
   // `:focus-within`: the elements the focus came into or left, the outermost a rule asks about
   // styled again (with what's under it).
   const chainOf = (node) => { const chain = []; for (let up = node; up; up = up.parentNode ?? up.host) if (up.nodeType === 1) chain.push(up); return chain; };
+  // A canvas drawn on: its view shows the new picture.
+  document._canvasDrawn = (canvas) => touch(canvas);
   document._focusMoved = (previous, element) => {
     const before = chainOf(previous);
     const after = chainOf(element);
@@ -146,7 +149,7 @@ function useNode(node) {
 
 // ---- classifying children -------------------------------------------------------------------------
 
-const INTERACTIVE = new Set(['button', 'input', 'select', 'textarea', 'img', 'svg', 'video', 'iframe', 'canvas', 'hr', 'progress', 'meter', 'dialog', 'details', 'table']);
+const INTERACTIVE = new Set(['button', 'input', 'select', 'textarea', 'img', 'svg', 'video', 'audio', 'iframe', 'canvas', 'hr', 'progress', 'meter', 'dialog', 'details', 'table']);
 
 /** The nodes an element shows: its shadow root's, with <slot>s filled from the host. */
 function shownChildren(element) {
@@ -799,6 +802,10 @@ export const NodeView = React.memo(function NodeView({ node, parentComputed, inF
     case 'hr': return h(View, { style: { ...style, height: style.borderTopWidth ? 0 : 1, backgroundColor: style.backgroundColor } });
     case 'progress': case 'meter': return h(ProgressView, { node, style });
     case 'dialog': return h(DialogView, { node, computed, style, engine });
+    case 'canvas': return h(CanvasView, { node, style, computed });
+    case 'video': return h(VideoView, { node, style, computed });
+    case 'audio': return h(AudioView, { node, style, text: textStyle(computed, engine) });
+    case 'iframe': return h(IframeView, { node, style });
     default: break;
   }
   // A button's words are in its middle, however tall it is.
