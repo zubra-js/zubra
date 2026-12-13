@@ -2065,9 +2065,16 @@ export class HTMLIFrameElement extends HTMLElement {
   get contentWindow() {
     const frame = this;
     return (this._contentWindow ??= {
-      postMessage(message) {
-        const data = JSON.stringify(typeof message === 'string' ? message : message);
-        frame._webview?.current?.injectJavaScript(`window.dispatchEvent(new MessageEvent('message', { data: ${data} }));true;`);
+      postMessage(message, targetOrigin = '/') {
+        // Delivered only if the frame's page is still the origin named ('*' for any), as a browser checks.
+        const target = typeof targetOrigin === 'object' ? targetOrigin?.targetOrigin ?? '/' : targetOrigin;
+        let wanted;
+        if (target === '*') wanted = '*';
+        else if (target === '/') wanted = new URL(globalThis.location?.href ?? 'http://localhost/').origin;
+        else { try { wanted = new URL(target).origin; } catch { throw Object.assign(new Error(`Invalid target origin '${target}'.`), { name: 'SyntaxError' }); } }
+        const data = JSON.stringify(message ?? null);
+        const origin = JSON.stringify(wanted);
+        frame._webview?.current?.injectJavaScript(`(function(){var o=${origin};if(o==='*'||location.origin===o)window.dispatchEvent(new MessageEvent('message',{data:${data},origin:${JSON.stringify(new URL(globalThis.location?.href ?? 'http://localhost/').origin)}}));})();true;`);
       },
       get location() { return { href: frame.src }; },
       get parent() { return globalThis.window; },

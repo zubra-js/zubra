@@ -115,14 +115,34 @@ test('an <iframe> is a WebView of its page; load fires, and postMessage goes bot
   assert.ok(loaded);
   const messages = [];
   window.addEventListener('message', (event) => messages.push([event.data, event.source === frame.contentWindow]));
-  web.props.onMessage({ nativeEvent: { data: '{"height":420}' } });
+  const origins = [];
+  window.addEventListener('message', (event) => origins.push(event.origin));
+  web.props.onMessage({ nativeEvent: { data: '{"height":420}', url: 'https://builder.example/preview/1' } });
   assert.deepEqual(messages, [[{ height: 420 }, true]]);
-  frame.contentWindow.postMessage({ theme: 'dark' }, '*');
-  assert.match(made.find(([kind]) => kind === 'inject')[1], /new MessageEvent\('message', \{ data: \{"theme":"dark"\} \}\)/);
+  web.props.onMessage({ nativeEvent: { data: 'hi', url: 'https://elsewhere.example/page' } });
+  assert.deepEqual(origins, ['https://builder.example', 'https://elsewhere.example'], 'the origin of the page that sent it, where the frame went since');
+  frame.contentWindow.postMessage({ theme: 'dark' }, 'https://builder.example');
+  const code = made.filter(([kind]) => kind === 'inject').pop()[1];
+  assert.match(code, /var o="https:\/\/builder\.example";if\(o==='\*'\|\|location\.origin===o\)/, 'only to that origin');
+  assert.match(code, /data:\{"theme":"dark"\}/);
+  // The script the page's data goes into: as JSON, it can't break out of its place.
+  frame.contentWindow.postMessage('</script>"); alert(1); ("', '*');
+  const second = made.filter(([kind]) => kind === 'inject').pop()[1];
+  assert.ok(second.includes(JSON.stringify('</script>"); alert(1); ("')));
+  assert.throws(() => frame.contentWindow.postMessage('x', 'not a url'), { name: 'SyntaxError' });
   renderer.unmount();
   const sandboxed = await page('<iframe srcdoc="<p>Hi</p>" sandbox></iframe>');
   const doc = sandboxed.root.findAll((n) => n.type === 'NativeWebView')[0];
   assert.equal(doc.props.source.html, '<p>Hi</p>');
   assert.equal(doc.props.javaScriptEnabled, false, 'a sandbox without allow-scripts runs none');
   sandboxed.unmount();
+});
+
+test('a file name from the page can’t leave the cache folder', async () => {
+  const written = [];
+  class FsFile { constructor(dir, name) { this.uri = `${dir.uri}/${name}`; written.push(name); } create() {} write() {} }
+  useMediaLibraries({ files: { File: FsFile, Paths: { cache: { uri: 'file:///cache' } } } });
+  const blob = new File([new Uint8Array([1, 2, 3])], '../../../files/secret.db', { type: 'image/jpeg' });
+  assert.ok(blob.uri.startsWith('file:///cache/') && !blob.uri.slice('file:///cache/'.length).includes('/'), `${blob.uri}: directly in the cache folder`);
+  assert.match(written.pop(), /^zubra-\d+-\d+-_.._.._files_secret\.db$/);
 });

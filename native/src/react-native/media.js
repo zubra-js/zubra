@@ -42,7 +42,9 @@ function fileBackend() {
       return file.bytes ? await file.bytes() : file.bytesSync();
     },
     write: (bytes, type, name) => {
-      const file = new fs.File(fs.Paths.cache, `zubra-${Date.now()}-${written++}-${name || `upload.${EXTENSIONS[type] ?? 'bin'}`}`);
+      // (The name is the page's: only its letters, digits, dots and dashes go in the file's name.)
+      const safe = String(name || `upload.${EXTENSIONS[type] ?? 'bin'}`).replace(/[^\w.-]/g, '_').replace(/^\.+/, '').slice(-80) || 'upload';
+      const file = new fs.File(fs.Paths.cache, `zubra-${Date.now()}-${written++}-${safe}`);
       file.create?.({ overwrite: true });
       file.write(bytes);
       return file.uri;
@@ -241,7 +243,11 @@ export function IframeView({ node, style }) {
         const message = new MessageEvent('message');
         let data = event.nativeEvent.data;
         try { data = JSON.parse(data); } catch { /* text */ }
-        Object.defineProperties(message, { data: { value: data }, source: { value: node.contentWindow }, origin: { value: src ? new URL(src, globalThis.location?.href).origin : 'null' } });
+        // Its origin is the page's that sent it, wherever the frame has gone since it opened.
+        let origin = 'null';
+        try { origin = event.nativeEvent.url ? new URL(event.nativeEvent.url).origin : 'null'; } catch { origin = 'null'; }
+        if (srcdoc !== null || origin === 'null' || /^(about|data|blob):/.test(event.nativeEvent.url ?? '')) origin = 'null';
+        Object.defineProperties(message, { data: { value: data }, source: { value: node.contentWindow }, origin: { value: origin } });
         globalThis.window?.dispatchEvent?.(message);
       },
     }));
