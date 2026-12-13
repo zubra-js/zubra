@@ -69,6 +69,8 @@ Set `package.json`'s `"main"` to `"index.js"`, change `../src` to wherever your 
 | A script the server's page names | Nowhere. Pass a stand-in with `createApp`'s `scripts` option |
 | Sign-in | Your server's cookie, which the phone keeps |
 | `localStorage` | The phone. Add `storage: true` to keep it between launches |
+| Pages and forms without a connection | The phone, with `offline: true`: pages seen open as they were, forms wait until the connection is back |
+| A service worker's script | Nowhere. Alerts (`showNotification`, a tap opening its page) the phone does itself |
 
 A page that uses a component the app wasn't built with still shows the HTML the server sent; that part just doesn't respond. So a change to a page shows at once, and a change to a component needs a new build of the app.
 
@@ -80,7 +82,12 @@ Your CSS is applied on the phone and turned into native layout: flex, grid, tabl
 
 - A table wider than the screen scrolls sideways by itself.
 - A `<select>` opens a list. Date, time, color, range and file fields open a picker; [some need a library](../native/README.md#how-it-works).
-- Grid rows aren't sized by `grid-template-rows`, and container units (`cqw`) aren't read.
-- `<video>`, `<canvas>`, iframes, Web Push and service workers don't work.
+- `<canvas>`, `<video>`, `<audio>` and iframes are drawn by libraries the app adds: Skia, `expo-video`, `expo-audio` and `react-native-webview` (all in Expo Go).
+
+## Alerts
+
+A page turns alerts on with the web's API (`Notification.requestPermission()`, `navigator.serviceWorker.register()`, `pushManager.subscribe()`), and it works on the phone too, through `expo-notifications`. The subscription's `endpoint` is `expo:` and the phone's Expo push token, and its keys are empty: your server sends to it by posting to [Expo's push service](https://docs.expo.dev/push-notifications/sending-notifications/) instead of Web Push, with the page to open as `data.url`. A tapped alert opens that page in the app.
+
+Push needs the app's own build: Expo Go has none on Android. Make one with EAS (`eas init`, which writes the project's id into `app.json`, then `eas build --profile development`), after giving the Expo project Android's push credentials (a Firebase service account, uploaded with `eas credentials`).
 
 The [package's README](../native/README.md) has every option, how it works, and [the whole list of what doesn't yet](../native/README.md#what-doesnt-work-yet).
