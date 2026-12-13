@@ -9,7 +9,8 @@
 // With no server, `routes` renders the app's own pages: components with props given by a
 // `load` that runs on the phone.
 
-import { restoreStorage, defaultStorage } from './storage.js';
+import { restoreStorage, defaultStorage, defaultFileSystem } from './storage.js';
+import { createOffline, fileStore, asyncStore, memoryStore } from './offline.js';
 import { formEntries, resolveURL } from './dom/nodes.js';
 import { parseInto } from './dom/parse.js';
 import { StyleEngine } from './style/cascade.js';
@@ -35,8 +36,12 @@ export function createApp(options = {}) {
   const engine = new StyleEngine(document, { styles: options.styles, media: options.media });
   const listeners = new Set();
   const linked = new Map(); // stylesheet URL → its text (or a promise of it)
-  let state = { status: 'idle', url: null, error: null };
+  let state = { status: 'idle', url: null, error: null, offline: null, waiting: 0 };
   let generation = 0;
+  // `offline`: pages kept to show without a connection, and posts kept until it's back.
+  const offline = options.offline
+    ? createOffline(options.offline.store ?? fileStore(defaultFileSystem()) ?? asyncStore(defaultStorage()) ?? memoryStore())
+    : null;
 
   const external = (url) => (options.openExternal ?? app.openExternal ?? (() => {}))(url);
   const set = (next) => {
@@ -74,10 +79,58 @@ export function createApp(options = {}) {
     if (!linked.has(href)) {
       linked.set(href, doFetch(href, { headers: { Accept: 'text/css', ...options.headers } })
         .then((r) => (r.ok ? r.text() : ''))
-        .then((text) => { linked.set(href, text); return text; }, () => { linked.delete(href); return ''; }));
+        .then((text) => { linked.set(href, text); offline?.saveStylesheet(href, text).catch(() => {}); return text; }, async () => {
+          linked.delete(href);
+          // Without a connection: the copy kept last time.
+          return (await offline?.stylesheet(href).catch(() => null)) ?? '';
+        }));
     }
     return linked.get(href);
   }
+
+  /** A post's body, as a browser sends it: multipart with files, or url-encoded. */
+  function postBody(entries, multipart) {
+    const headers = {};
+    let body;
+    if (multipart && globalThis.__NativeFormData) {
+      body = new globalThis.__NativeFormData();
+      // A chosen file uploads from its uri, as React Native's FormData sends it.
+      for (const [k, v] of entries) body.append(k, isFile(v) ? { uri: v.uri, name: v.name, type: v.type } : String(v));
+    } else {
+      // Without multipart, a browser sends a file's name.
+      body = new URLSearchParams(entries.map(([k, v]) => [k, isFile(v) ? v.name : String(v)])).toString();
+      headers['Content-Type'] = 'application/x-www-form-urlencoded';
+    }
+    return { body, headers };
+  }
+
+  function post(action, entries, multipart, origin) {
+    const { body, headers } = postBody(entries, multipart);
+    // The page's origin, as a browser sends with a form post (servers check it against CSRF).
+    headers.Origin = origin;
+    const native = typeof body !== 'string' && !options.fetch && globalThis.XMLHttpRequest;
+    return native ? upload(action, body, headers) : request(action, { method: 'POST', body, headers });
+  }
+
+  /** A page that came: kept for offline, and what was waiting for the connection sent. */
+  function online(url, response) {
+    if (!offline) return;
+    offline.savePage(url, response.text, response.status).catch(() => {});
+    if (state.offline) set({ offline: null });
+    flushOffline();
+  }
+
+  /** Sends the posts kept while offline (once the connection is back). */
+  async function flushOffline() {
+    if (!offline) return;
+    const { sent, refused, left } = await offline.flush((kept) => post(kept.action, kept.entries, kept.multipart, kept.origin).then((r) => r.status));
+    if (!sent && !refused.length) return;
+    const text = refused.length
+      ? `${refused.length === 1 ? 'A change' : `${refused.length} changes`} made offline couldn’t be saved (the server refused ${refused.length === 1 ? 'it' : 'them'}).`
+      : `${sent === 1 ? 'A change' : `${sent} changes`} made offline ${sent === 1 ? 'was' : 'were'} saved.`;
+    set({ waiting: left, notice: { text } });
+  }
+
 
   // ---- showing a page --------------------------------------------------------------------------
 
@@ -256,8 +309,23 @@ export function createApp(options = {}) {
     try {
       if (server) {
         const early = reload ? null : await takeAhead(url);
-        const response = early ?? await request(url);
+        let response;
+        try {
+          response = early ?? await request(url);
+        } catch (error) {
+          // No connection: the page as it was last seen, if it was kept.
+          const kept = offline ? await offline.page(url).catch(() => null) : null;
+          if (!kept || mine !== generation) throw error;
+          if (history === 'push') globalThis.history._keepScroll();
+          await show(kept.html, url);
+          record(url, history);
+          land(history);
+          set({ status: 'ready', url, httpStatus: 200, offline: { since: kept.at } });
+          return;
+        }
         if (mine !== generation) return;
+        online(url, response);
+
         if (history === 'push') globalThis.history._keepScroll();
         // (A redirect that names no fragment keeps the link's.)
         const at = response.url.includes('#') ? response.url : response.url + there.hash;
@@ -319,25 +387,26 @@ export function createApp(options = {}) {
       return navigate(result?.redirect ? new URL(result.redirect, action).href : globalThis.location.href, { history: result?.redirect ? 'push' : 'replace', reload: true });
     }
     const multipart = (submitter?.getAttribute?.('formenctype') ?? form.getAttribute('enctype')) === 'multipart/form-data';
-    let body;
-    const headers = {};
-    if (multipart && globalThis.__NativeFormData) {
-      body = new globalThis.__NativeFormData();
-      // A chosen file uploads from its uri, as React Native's FormData sends it.
-      for (const [k, v] of entries) body.append(k, isFile(v) ? { uri: v.uri, name: v.name, type: v.type } : String(v));
-    } else {
-      // Without multipart, a browser sends a file's name.
-      body = new URLSearchParams(entries.map(([k, v]) => [k, isFile(v) ? v.name : String(v)])).toString();
-      headers['Content-Type'] = 'application/x-www-form-urlencoded';
-    }
-    // The page's origin, as a browser sends with a form post (servers check it against CSRF).
-    headers.Origin = new URL(globalThis.location.href).origin;
+    const origin = new URL(globalThis.location.href).origin;
     const mine = ++generation;
     set({ status: 'loading', error: null });
+    let response;
     try {
-      const native = typeof body !== 'string' && !options.fetch && globalThis.XMLHttpRequest;
-      const response = native ? await upload(action, body, headers) : await request(action, { method: 'POST', body, headers });
+      response = await post(action, entries, multipart, origin);
+    } catch (error) {
       if (mine !== generation) return;
+      if (!offline) { set({ status: 'error', error }); return; }
+      // No connection: kept, to send when it's back (its files are on the phone already).
+      const waiting = await offline.keep({
+        action, multipart, origin,
+        entries: entries.map(([k, v]) => [k, isFile(v) ? { uri: v.uri, name: v.name, type: v.type } : String(v)]),
+      });
+      set({ status: 'ready', waiting, offline: state.offline ?? { since: null }, notice: { text: 'You’re offline. This is kept on the phone and will be sent when you’re back online.' } });
+      return;
+    }
+    try {
+      if (mine !== generation) return;
+      online(response.url, response);
       globalThis.history._keepScroll();
       await show(response.text, response.url);
       // A redirect after the post (the usual answer) is a new page; a page re-rendered with errors replaces this one.
@@ -371,6 +440,8 @@ export function createApp(options = {}) {
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     navigate,
     submit,
+    /** Sends what was kept while offline: the app calls it when it comes back to the front. */
+    flushOffline,
     reload: () => navigate(globalThis.location.href, { history: 'replace', reload: true }),
     back() {
       if (!globalThis.history.canGoBack) return false;

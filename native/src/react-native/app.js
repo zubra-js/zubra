@@ -2,7 +2,7 @@
 // comes, an error with a retry, Android's back button going back through the pages, and the
 // screen's size and color scheme kept in step with the stylesheets' media queries.
 import React from 'react';
-import { Dimensions, Platform, View, Text, Pressable, BackHandler, Linking, StatusBar, AccessibilityInfo, StyleSheet, useWindowDimensions, useColorScheme } from 'react-native';
+import { Dimensions, Platform, View, Text, Pressable, BackHandler, Linking, StatusBar, AccessibilityInfo, AppState, StyleSheet, useWindowDimensions, useColorScheme } from 'react-native';
 import { DocumentView } from './render.js';
 import { useNotificationTaps } from './notifications.js';
 
@@ -41,6 +41,18 @@ export function ZubraApp({ app, style, loading: Loading, error: ErrorScreen }) {
   React.useEffect(() => app.subscribe(setState), [app]);
   // A tapped alert opens its page here.
   useNotificationTaps(app);
+  // What was kept while offline is sent when the app comes back to the front, and every little
+  // while as long as something is waiting.
+  React.useEffect(() => {
+    if (!app.flushOffline) return undefined;
+    const subscription = AppState?.addEventListener?.('change', (now) => { if (now === 'active') app.flushOffline(); });
+    return () => subscription?.remove?.();
+  }, [app]);
+  React.useEffect(() => {
+    if (!state.waiting) return undefined;
+    const timer = setInterval(() => app.flushOffline(), 20000);
+    return () => clearInterval(timer);
+  }, [app, state.waiting]);
   React.useEffect(() => { app.openExternal ??= openExternal; }, [app]);
   React.useEffect(() => {
     if (app.state.status === 'idle') app.start();
@@ -68,6 +80,8 @@ export function ZubraApp({ app, style, loading: Loading, error: ErrorScreen }) {
   return h(View, { style: [styles.fill, style] },
     first ? (Loading ? h(Loading) : h(View, { style: styles.center }, h(Text, { style: styles.muted }, 'Loading…'))) : h(DocumentView, { document: app.document, engine: app.engine, style: clear }),
     state.status === 'loading' && !first ? h(View, { style: styles.bar }) : null,
+    state.offline || state.waiting ? h(View, { style: [styles.offline, { top: clear.paddingTop }], accessibilityLiveRegion: 'polite' },
+      h(Text, { style: styles.offlineText }, offlineLine(state))) : null,
     notice ? h(Pressable, { style: [styles.toast, { bottom: undefined, top: clear.paddingTop + 12 }], onPress: () => setNotice(null), accessibilityLiveRegion: 'assertive' }, h(Text, { style: styles.toastText }, notice.text)) : null,
     state.status === 'error' && app.document.body.firstChild ? h(Pressable, { style: styles.toast, onPress: () => app.reload() },
       h(Text, { style: styles.toastText }, `${message(state.error)} — tap to retry`)) : null);
@@ -83,6 +97,21 @@ function useReducedMotion() {
     return () => subscription?.remove?.();
   }, []);
   return reduced;
+}
+
+/** "Offline · as of 3:42 PM · 2 changes waiting to send". */
+export function offlineLine(state) {
+  const parts = [];
+  if (state.offline) {
+    parts.push('Offline');
+    if (state.offline.since) {
+      const at = new Date(state.offline.since);
+      const today = at.toDateString() === new Date().toDateString();
+      parts.push(`this page as of ${today ? at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : at.toLocaleDateString([], { month: 'short', day: 'numeric' })}`);
+    }
+  }
+  if (state.waiting) parts.push(`${state.waiting} ${state.waiting === 1 ? 'change' : 'changes'} waiting to send`);
+  return parts.join(' · ');
 }
 
 function message(error) {
@@ -109,6 +138,8 @@ const styles = StyleSheet.create({
   bar: { position: 'absolute', top: StatusBar.currentHeight ?? 0, left: 0, right: 0, height: 3, backgroundColor: '#2563eb' },
   toast: { position: 'absolute', bottom: 24, left: 16, right: 16, padding: 14, borderRadius: 10, backgroundColor: '#18181b' },
   toastText: { color: '#fff', textAlign: 'center' },
+  offline: { position: 'absolute', left: 0, right: 0, paddingVertical: 4, paddingHorizontal: 12, backgroundColor: '#3f3f46' },
+  offlineText: { color: '#fff', fontSize: 12, textAlign: 'center' },
   button: { marginTop: 20, paddingVertical: 12, paddingHorizontal: 20, borderRadius: 999, backgroundColor: '#2563eb' },
   buttonText: { color: '#fff', fontWeight: '600' },
 });

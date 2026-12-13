@@ -20,6 +20,15 @@ export function defaultStorage() {
   }
 }
 
+/** The app's expo-file-system, or null. */
+export function defaultFileSystem() {
+  try {
+    return require('expo-file-system');
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Fills `localStorage` with what was saved last time, and saves it again on each change (a
  * moment later, all at once). Resolves when restored; without a storage, localStorage stays in
