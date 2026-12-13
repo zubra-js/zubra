@@ -191,10 +191,12 @@ test('a grid with template areas puts each item in its area', async () => {
   await settle();
   let renderer;
   await act(async () => { renderer = TestRenderer.create(React.createElement(DocumentView, { document, engine: new StyleEngine(document) })); });
-  const rows = renderer.root.findAll((n) => n.type === 'View' && flat(n.props.style).flexDirection === 'row' && n.props.style?.columnGap === 8);
-  assert.equal(rows.length, 2);
-  assert.equal(textOf(rows[0]), 'Head', 'the head spans the first row');
-  const [side, main] = rows[1].children.filter((c) => typeof c !== 'string');
+  // Cut into a band for the head and a band of columns for the side and the main.
+  const bands = renderer.root.findAll((n) => n.type === 'View' && n.props.style?.flexDirection === 'column' && n.props.style?.rowGap === 8 && n.props.style?.position === 'static' && n.props.style?.flexGrow === 1)[0].children.filter((c) => typeof c !== 'string');
+  assert.equal(bands.length, 2);
+  assert.equal(textOf(bands[0]), 'Head', 'the head spans the first row');
+  const columns = bands[1].findAll((n) => n.type === 'View' && flat(n.props.style).flexDirection === 'row' && n.props.style?.columnGap === 8)[0];
+  const [side, main] = columns.children.filter((c) => typeof c !== 'string');
   assert.equal(textOf(side), 'Side');
   assert.equal(textOf(main), 'Main');
   assert.equal(main.props.style.flexGrow, 2, 'sized by its column track');

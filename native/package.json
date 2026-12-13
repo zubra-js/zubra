@@ -17,17 +17,24 @@
     "preview": "node --import ./scripts/preview/register.js scripts/preview/preview.js"
   },
   "peerDependencies": {
+    "@react-native-async-storage/async-storage": ">=2",
+    "@react-native-community/datetimepicker": ">=8",
+    "@shopify/react-native-skia": ">=2",
     "@zubra/compiler": "^6.0.0",
     "@zubra/runtime": "^6.0.0",
+    "expo-audio": ">=0.4",
+    "expo-document-picker": ">=13",
+    "expo-file-system": ">=19",
+    "expo-image-picker": ">=16",
+    "expo-video": ">=2",
     "react": ">=19",
     "react-native": ">=0.79",
-    "react-native-svg": ">=15",
-    "@react-native-community/datetimepicker": ">=8",
-    "expo-document-picker": ">=13",
-    "expo-image-picker": ">=16",
-    "@react-native-async-storage/async-storage": ">=2",
     "react-native-safe-area-context": ">=5",
-    "react-native-url-polyfill": ">=2"
+    "react-native-svg": ">=15",
+    "react-native-url-polyfill": ">=2",
+    "react-native-webview": ">=13",
+    "expo-notifications": ">=0.28",
+    "expo-constants": ">=16"
   },
   "peerDependenciesMeta": {
     "react-native-svg": {
@@ -50,16 +57,39 @@
     },
     "react-native-url-polyfill": {
       "optional": true
+    },
+    "@shopify/react-native-skia": {
+      "optional": true
+    },
+    "expo-video": {
+      "optional": true
+    },
+    "expo-audio": {
+      "optional": true
+    },
+    "react-native-webview": {
+      "optional": true
+    },
+    "expo-file-system": {
+      "optional": true
+    },
+    "expo-notifications": {
+      "optional": true
+    },
+    "expo-constants": {
+      "optional": true
     }
   },
   "devDependencies": {
-    "@zubra/runtime": "file:../runtime",
+    "@shopify/react-native-skia": "^2.14.0",
     "@zubra/compiler": "file:../compiler",
+    "@zubra/runtime": "file:../runtime",
+    "canvaskit-wasm": "^0.41.0",
     "react": "19.3.1",
-    "react-test-renderer": "19.3.1",
     "react-dom": "19.3.1",
+    "react-native-svg": "15.16.0",
     "react-native-web": "0.21.4",
-    "react-native-svg": "15.16.0"
+    "react-test-renderer": "19.3.1"
   },
   "files": [
     "src",

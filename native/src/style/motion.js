@@ -76,6 +76,8 @@ export function interpolate(property, from, to, t, context = {}) {
   if (from === to) return to;
   if (t <= 0) return from;
   if (t >= 1 && property !== 'visibility') return to;
+  // `display` (with allow-discrete): shown for the whole of the way, into or out of `none`.
+  if (property === 'display') return from === 'none' || to === 'none' ? (t <= 0 ? from : t >= 1 ? to : (from === 'none' ? to : from)) : (t < 0.5 ? from : to);
   if (property === 'visibility') return from === 'visible' || to === 'visible' ? (t <= 0 ? from : t >= 1 ? to : 'visible') : (t < 0.5 ? from : to);
   if (property === 'transform' || property === 'translate' || property === 'scale' || property === 'rotate') {
     if (property === 'transform') {
@@ -239,6 +241,7 @@ export function transitionsOf(values) {
   const durations = list(values, 'transition-duration', '0s');
   const delays = list(values, 'transition-delay', '0s');
   const easings = list(values, 'transition-timing-function', 'ease');
+  const behaviors = list(values, 'transition-behavior', 'normal');
   // The `transition` shorthand, which the cascade keeps whole.
   const shorthand = values.get('transition');
   const out = new Map();
@@ -248,13 +251,13 @@ export function transitionsOf(values) {
       const times = tokens.filter((token) => time(token) !== null).map(time);
       const timing = tokens.find((token) => EASINGS[token] || /^(cubic-bezier|steps)\(/.test(token));
       const property = tokens.find((token) => !EASINGS[token] && time(token) === null && !/^(cubic-bezier|steps)\(/.test(token) && token !== 'allow-discrete' && token !== 'normal') ?? 'all';
-      if ((times[0] ?? 0) > 0) out.set(property, { duration: times[0], delay: times[1] ?? 0, easing: timing ?? 'ease' });
+      if ((times[0] ?? 0) > 0) out.set(property, { duration: times[0], delay: times[1] ?? 0, easing: timing ?? 'ease', discrete: tokens.includes('allow-discrete') });
     }
     return out;
   }
   properties.forEach((property, i) => {
     const duration = time(durations[i % durations.length]) ?? 0;
-    if (duration > 0 && property !== 'none') out.set(property, { duration, delay: time(delays[i % delays.length]) ?? 0, easing: easings[i % easings.length] });
+    if (duration > 0 && property !== 'none') out.set(property, { duration, delay: time(delays[i % delays.length]) ?? 0, easing: easings[i % easings.length], discrete: behaviors[i % behaviors.length] === 'allow-discrete' });
   });
   return out;
 }
@@ -278,21 +281,28 @@ const DISCRETE = new Set(['display', 'content', 'transition', 'transition-proper
 export function startTransitions(engine, element, before, after, parent) {
   const transitions = transitionsOf(after.values);
   if (!transitions.size) return;
-  if (!before) {
+  // An element coming out of `display: none` has no style to start from but its @starting-style.
+  if (!before || before.values.get('display') === 'none') {
     if (!engine.hasStartingStyle?.()) return;
-    before = engine.compute(element, parent, { starting: true });
-    if (!before) return;
+    const starting = engine.compute(element, parent, { starting: true });
+    if (!starting) return;
+    before = before ? { ...starting, values: new Map([...starting.values].filter(([name]) => name !== 'display').concat([['display', 'none']])) } : starting;
   }
-  if (after.values.get('display') === 'none') return;
+  // Going to `display: none` ends at once, unless display itself is transitioned (allow-discrete):
+  // then it stays shown while the rest moves.
+  const discreteDisplay = transitionFor(transitions, 'display')?.discrete;
+  if (after.values.get('display') === 'none' && !discreteDisplay) return;
   const shownBefore = animatedStyle(before, element);
   const names = new Set([...before.values.keys(), ...after.values.keys()]);
   for (const property of names) {
-    if (DISCRETE.has(property) || property.startsWith('--')) continue;
+    if ((DISCRETE.has(property) && !(property === 'display' && discreteDisplay)) || property.startsWith('--')) continue;
     const from = shownBefore.values.get(property) ?? (property === 'opacity' ? '1' : property === 'transform' ? 'none' : undefined);
     const to = after.values.get(property) ?? (property === 'opacity' ? '1' : property === 'transform' ? 'none' : undefined);
     if (from === undefined || to === undefined || from === to) continue;
     const transition = transitionFor(transitions, property);
     if (!transition) continue;
+    // (A discrete property moves only when allowed to: display, here.)
+    if (property === 'display' && !transition.discrete) continue;
     // A transition already running on this property is replaced, from where it had got to.
     for (const running of [...(element._animations ?? [])]) {
       if (running._transitionProperty === property) running.cancel();
@@ -399,4 +409,20 @@ export function flushStyles(engine, root) {
   visit(root);
 }
 
-setMotion({ normalize: normalizeKeyframes, easing });
+/** `animation.commitStyles()`: what it shows now, written into its target's style attribute. */
+function commit(animation) {
+  const target = animation._target;
+  const computed = target?._computed?.value;
+  if (!computed) return;
+  const values = new Map(computed.values);
+  // Below it, the animations started before it: what it adds to (composite add) is what they show.
+  for (const other of target._animations ?? []) {
+    if (other === animation) break;
+    for (const [name, value] of sample(other, values, { custom: computed.custom, color: computed.color, fontSize: computed.fontSize }) ?? []) values.set(name, value);
+  }
+  const sampled = sample(animation, values, { custom: computed.custom, color: computed.color, fontSize: computed.fontSize });
+  if (!sampled) return;
+  for (const [name, value] of sampled) target.style.setProperty(name, value);
+}
+
+setMotion({ normalize: normalizeKeyframes, easing, commit });

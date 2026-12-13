@@ -2,6 +2,8 @@
 // use — document, window, the node and event classes, customElements, location and history — all
 // backed by the native DOM. On a phone this runs once, before any component module loads.
 
+import * as canvas from './canvas.js';
+import { installPush } from './push.js';
 import * as nodes from './nodes.js';
 import * as events from './events.js';
 
@@ -265,6 +267,14 @@ export function install({ url = 'http://localhost/', target = globalThis } = {})
     AnimationEvent: events.AnimationEvent, TransitionEvent: events.TransitionEvent, ErrorEvent: events.ErrorEvent,
     PromiseRejectionEvent: events.PromiseRejectionEvent,
     CSSStyleSheet, FormData,
+    HTMLIFrameElement: nodes.HTMLIFrameElement, HTMLVideoElement: nodes.HTMLVideoElement, HTMLAudioElement: nodes.HTMLAudioElement,
+    HTMLMediaElement: nodes.HTMLMediaElement,
+    CanvasRenderingContext2D: canvas.CanvasRenderingContext2D, CanvasGradient: canvas.CanvasGradient, CanvasPattern: canvas.CanvasPattern,
+    Path2D: canvas.Path2D, ImageData: canvas.ImageData, ImageBitmap: canvas.ImageBitmap, createImageBitmap: canvas.createImageBitmap,
+    // (A File from bytes, a canvas's say, is kept as a file to upload; the phone's own Blob stays.)
+    File: canvas.NativeFile, DataTransfer: canvas.DataTransfer,
+    // `new Audio(url)`, as browsers have it.
+    Audio: function Audio(src) { const audio = document.createElement('audio'); audio.setAttribute('preload', 'auto'); if (src !== undefined) audio.src = src; return audio; },
   };
   // Keep the engine's own EventTarget and Event where it has them (AbortSignal uses its own).
   for (const [name, value] of Object.entries(globals)) define(name, value);
@@ -353,6 +363,7 @@ export function install({ url = 'http://localhost/', target = globalThis } = {})
   define('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   if (window.navigator == null) define('navigator', {});
   const navigator = window.navigator;
+  installPush(window);
   for (const [key, value] of Object.entries({ language: 'en-US', languages: ['en-US'], onLine: true, platform: 'Android', userAgent: navigator.userAgent ?? 'ZubraNative', clipboard: navigator.clipboard ?? { writeText: () => Promise.resolve(), readText: () => Promise.resolve('') } })) {
     if (navigator[key] === undefined) {
       try { Object.defineProperty(navigator, key, { value, configurable: true }); } catch { /* frozen */ }

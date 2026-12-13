@@ -63,3 +63,10 @@ export const Animated = {
   ScrollView: host('Animated.ScrollView'),
   event: (mapping, config) => Object.assign((event) => config?.listener?.(event), { mapping, config }),
 };
+
+const appStateListeners = new Set();
+export const AppState = {
+  currentState: 'active',
+  addEventListener: (type, listener) => { appStateListeners.add(listener); return { remove: () => appStateListeners.delete(listener) }; },
+  _set(next) { this.currentState = next; for (const listener of appStateListeners) listener(next); },
+};

@@ -9,6 +9,8 @@
 import { EventTarget, Event, CustomEvent, MouseEvent, FocusEvent, InputEvent, SubmitEvent } from './events.js';
 import { parseInto, serialize } from './parse.js';
 import { matches, querySelectorAll } from './selectors.js';
+import { canvasElement, loadImage, canvasBackend, NativeBlob } from './canvas.js';
+import { mediaElement } from './media.js';
 
 const ELEMENT = 1;
 const TEXT = 3;
@@ -1020,7 +1022,8 @@ function queueFrame() {
 // style/motion.js's keyframe reader and easing functions, set when it loads.
 let normalize = null;
 let easingOf = null;
-export function setMotion(motion) { ({ normalize, easing: easingOf } = motion); }
+let commitOf = null;
+export function setMotion(motion) { ({ normalize, easing: easingOf, commit: commitOf } = motion); }
 
 function abortError() {
   const error = new Error('The animation was cancelled.');
@@ -1183,7 +1186,8 @@ export class Animation extends EventTarget {
     if (this._held === null) this._start = clock() - at / rate;
   }
   persist() {}
-  commitStyles() {}
+  /** Writes the values it gives its target now into the target's style attribute (to keep them once it's cancelled). */
+  commitStyles() { commitOf?.(this); }
   cancel() {
     if (this.playState === 'idle') return;
     runningAnimations.delete(this);
@@ -1316,6 +1320,7 @@ export function setFocus(doc, element, { fromView = false } = {}) {
     element.dispatchEvent(new FocusEvent('focusin', { bubbles: true, relatedTarget: previous, composed: true }));
     changed(element);
   }
+  doc._focusMoved?.(previous, element);
   if (!fromView) doc._onFocus?.(element);
 }
 
@@ -1691,7 +1696,8 @@ export class HTMLInputElement extends HTMLElement {
   set files(list) { this._setFiles(list ? [...list] : []); }
   /** What the phone's picker chose: File-like `{ uri, name, type, size }` (React Native uploads by uri). */
   _setFiles(files) {
-    this._files = files.map((f) => ({ lastModified: Date.now(), size: 0, type: 'application/octet-stream', ...f }));
+    // (A File made here, from a canvas say, stays itself: its file is written when it's sent.)
+    this._files = files.map((f) => (f instanceof NativeBlob ? f : { lastModified: Date.now(), size: 0, type: 'application/octet-stream', ...f }));
     changed(this);
   }
   get selectionStart() { return this.value.length; }
@@ -1927,12 +1933,21 @@ export class HTMLImageElement extends HTMLElement {
   set alt(value) { this.setAttribute('alt', value); }
   get width() { return Number(this.getAttribute('width') ?? 0); }
   get height() { return Number(this.getAttribute('height') ?? 0); }
-  get complete() { return true; }
-  get naturalWidth() { return this.width; }
-  get naturalHeight() { return this.height; }
+  // Its picture is decoded (for a canvas to draw) only when a script waits for it: React Native's
+  // own Image shows it on the screen.
+  get complete() { return !this._skImageLoad || !!this._skImage || this._skImageSrc !== this.src; }
+  get naturalWidth() { return this._skImage?.width() ?? this.width; }
+  get naturalHeight() { return this._skImage?.height() ?? this.height; }
+  addEventListener(type, listener, options) {
+    super.addEventListener(type, listener, options);
+    if ((type === 'load' || type === 'error') && canvasBackend()) queueMicrotask(() => loadImage(this));
+  }
   get loading() { return this.getAttribute('loading') ?? 'auto'; }
   get currentSrc() { return this.src; }
-  decode() { return Promise.resolve(); }
+  decode() {
+    if (!canvasBackend()) return Promise.resolve();
+    return loadImage(this).then((image) => { if (!image && this.src) throw Object.assign(new Error('The image could not be decoded.'), { name: 'EncodingError' }); });
+  }
 }
 
 export class HTMLDialogElement extends HTMLElement {
@@ -2033,12 +2048,45 @@ export class HTMLTimeElement extends HTMLElement {
 export class HTMLDataListElement extends HTMLElement {
   get options() { return querySelectorAll(this, 'option'); }
 }
-export class HTMLCanvasElement extends HTMLElement {
-  getContext() { return null; }
+export class HTMLCanvasElement extends HTMLElement {}
+Object.defineProperties(HTMLCanvasElement.prototype, Object.getOwnPropertyDescriptors(canvasElement));
+export class HTMLIFrameElement extends HTMLElement {
+  get src() { const src = this.getAttribute('src'); return src === null ? '' : resolveURL(this.ownerDocument, src); }
+  set src(value) { this.setAttribute('src', value); }
+  get srcdoc() { return this.getAttribute('srcdoc') ?? ''; }
+  set srcdoc(value) { this.setAttribute('srcdoc', value); }
+  get name() { return this.getAttribute('name') ?? ''; }
+  set name(value) { this.setAttribute('name', value); }
+  get allow() { return this.getAttribute('allow') ?? ''; }
+  get sandbox() { return (this._sandbox ??= new DOMTokenList(this, 'sandbox')); }
+  get loading() { return this.getAttribute('loading') ?? 'eager'; }
+  /** Another origin's page: none of its document, and messages to it through the WebView. */
+  get contentDocument() { return null; }
+  get contentWindow() {
+    const frame = this;
+    return (this._contentWindow ??= {
+      postMessage(message, targetOrigin = '/') {
+        // Delivered only if the frame's page is still the origin named ('*' for any), as a browser checks.
+        const target = typeof targetOrigin === 'object' ? targetOrigin?.targetOrigin ?? '/' : targetOrigin;
+        let wanted;
+        if (target === '*') wanted = '*';
+        else if (target === '/') wanted = new URL(globalThis.location?.href ?? 'http://localhost/').origin;
+        else { try { wanted = new URL(target).origin; } catch { throw Object.assign(new Error(`Invalid target origin '${target}'.`), { name: 'SyntaxError' }); } }
+        const data = JSON.stringify(message ?? null);
+        const origin = JSON.stringify(wanted);
+        frame._webview?.current?.injectJavaScript(`(function(){var o=${origin};if(o==='*'||location.origin===o)window.dispatchEvent(new MessageEvent('message',{data:${data},origin:${JSON.stringify(new URL(globalThis.location?.href ?? 'http://localhost/').origin)}}));})();true;`);
+      },
+      get location() { return { href: frame.src }; },
+      get parent() { return globalThis.window; },
+      get top() { return globalThis.window; },
+    });
+  }
 }
-export class HTMLIFrameElement extends HTMLElement {}
-export class HTMLVideoElement extends HTMLElement {}
-export class HTMLAudioElement extends HTMLElement {}
+export class HTMLMediaElement extends HTMLElement {}
+Object.defineProperties(HTMLMediaElement.prototype, Object.getOwnPropertyDescriptors(mediaElement));
+Object.assign(HTMLMediaElement, { HAVE_NOTHING: 0, HAVE_METADATA: 1, HAVE_CURRENT_DATA: 2, HAVE_FUTURE_DATA: 3, HAVE_ENOUGH_DATA: 4, NETWORK_EMPTY: 0, NETWORK_IDLE: 1, NETWORK_LOADING: 2, NETWORK_NO_SOURCE: 3 });
+export class HTMLVideoElement extends HTMLMediaElement {}
+export class HTMLAudioElement extends HTMLMediaElement {}
 export class HTMLPictureElement extends HTMLElement {}
 export class HTMLSourceElement extends HTMLElement {}
 export class SVGElement extends Element {
