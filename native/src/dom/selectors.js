@@ -215,6 +215,15 @@ export function dependents(complex) {
 }
 
 /** The elements a selector asks whether they're pressed (`:active`, `:hover`), as `dependents` gives its. */
+const asksFocusWithin = (test) => test.kind === 'focus-within' || (test.list ?? []).some((c) => (c.compounds ?? []).some((compound) => compound.tests.some(asksFocusWithin)));
+
+/** The compounds of a selector that ask `:focus-within`, as selectors of the rest asked of them. */
+export function focusWithins(complex) {
+  return complex.compounds.filter((compound) => compound.tests.some(asksFocusWithin)).map((compound) => ({
+    compounds: [{ tests: compound.tests.filter((test) => !asksInside(test) && !asksPlace(test) && !asksPress(test) && !asksFocusWithin(test) && test.kind !== 'scope'), pseudoElement: null }], combinators: [], specificity: [0, 0, 0],
+  }));
+}
+
 export function pressables(complex) {
   return complex.compounds.filter((compound) => compound.tests.some(asksPress)).map((compound) => ({
     compounds: [{ tests: compound.tests.filter((test) => !asksInside(test) && !asksPlace(test) && !asksPress(test) && test.kind !== 'scope'), pseudoElement: null }], combinators: [], specificity: [0, 0, 0],

@@ -7,7 +7,7 @@ import { flushStyles } from './motion.js';
 import { parseStylesheet } from './css.js';
 import { expand, INHERITED } from './shorthands.js';
 import { substituteVars, parseColor, length } from './values.js';
-import { matchComplex, compareSpecificity, classesOf, dependents, pressables } from '../dom/selectors.js';
+import { matchComplex, compareSpecificity, classesOf, dependents, pressables, focusWithins } from '../dom/selectors.js';
 import { parseDeclarations } from '../dom/nodes.js';
 import { evaluateMedia } from '../dom/window.js';
 
@@ -111,7 +111,7 @@ function indexRules(sheets, media, before = null) {
   const layers = before ? before.layers.slice() : [];
   for (const { sheet } of sheets) for (const layer of sheet.layers) if (!layers.includes(layer)) layers.push(layer);
   const rank = new Map(layers.map((layer, i) => [layer, i]));
-  const index = { layers, sheets: (before?.sheets ?? 0) + sheets.length, element: new Map(), before: new Map(), after: new Map(), starting: false, place: before?.place.slice() ?? [], press: before?.press.slice() ?? [] };
+  const index = { layers, sheets: (before?.sheets ?? 0) + sheets.length, element: new Map(), before: new Map(), after: new Map(), starting: false, place: before?.place.slice() ?? [], press: before?.press.slice() ?? [], focusWithin: before?.focusWithin.slice() ?? [] };
   const queries = new Map();
   const holds = (query) => {
     let found = queries.get(query);
@@ -128,6 +128,7 @@ function indexRules(sheets, media, before = null) {
       for (const complex of rule.selector) {
         index.place.push(...(complex.dependents ??= dependents(complex)));
         index.press.push(...(complex.pressables ??= pressables(complex)));
+        index.focusWithin.push(...(complex.focusWithins ??= focusWithins(complex)));
         complex.above ??= ancestorKeys(complex);
         const subject = complex.compounds[complex.compounds.length - 1];
         const of = subject.pseudoElement ? index[subject.pseudoElement] : index.element;
@@ -232,6 +233,11 @@ export class StyleEngine {
   /** Whether a rule styles `element` while it's pressed (`:active`, `:hover`). */
   asksPress(element) {
     return this._documentIndex().press.some((complex) => matchComplex(element, complex, {}));
+  }
+
+  /** Whether a rule styles `element` by whether the focus is inside it (`:focus-within`). */
+  asksFocusWithin(element) {
+    return this._documentIndex().focusWithin.some((complex) => matchComplex(element, complex, {}));
   }
 
   /** Whether a rule asks where `element` is among its siblings: one coming or going can restyle it. */
@@ -392,6 +398,18 @@ export class StyleEngine {
       }
     }
 
+    // Container units (`cqw`, `cqi`, `cqh`, `cqb`, `cqmin`, `cqmax`): a hundredth of the nearest
+    // query container's width or height (the small viewport's when there's none), as pixels.
+    for (const name of own) {
+      const value = values.get(name);
+      if (!value.includes('cq') || !/\dcq(w|h|i|b|min|max)\b/.test(value)) continue;
+      const size = this.containerSize(parent);
+      values.set(name, value.replace(/(-?[\d.]+)cq(w|h|i|b|min|max)\b/g, (_, n, unit) => {
+        const of = unit === 'w' || unit === 'i' ? size.width : unit === 'h' || unit === 'b' ? size.height : unit === 'min' ? Math.min(size.width, size.height) : Math.max(size.width, size.height);
+        return `${Math.round(Number(n) * of) / 100}px`;
+      }));
+    }
+
     // Font size, in pixels: em and % are the parent's.
     const parentSize = parent?.fontSize ?? this.rootFontSize;
     let fontSize = parentSize;
@@ -426,6 +444,17 @@ export class StyleEngine {
       return evaluateMedia(query.replace(/inline-size/g, 'width').replace(/block-size/g, 'height'), { width, height: this.media.height, dark: this.media.dark });
     }
     return false;
+  }
+
+  /** The size container units are a hundredth of: the nearest query container's, or the screen's. */
+  containerSize(parent) {
+    for (let at = parent; at; at = at.parent) {
+      const type = at.values.get('container-type');
+      if (!type || type === 'normal') continue;
+      const laidOut = at.element._layout;
+      return { width: this.widthOf(at), height: type === 'size' && laidOut?.height ? laidOut.height : this.media.height };
+    }
+    return { width: this.media.width, height: this.media.height };
   }
 
   /** An element's content width: as laid out, or estimated from the screen and the boxes around it. */

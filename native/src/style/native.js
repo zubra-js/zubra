@@ -407,6 +407,29 @@ export function gridColumns(computed, engine, available) {
   return tracks.length > 1 ? tracks : null;
 }
 
+/**
+ * `grid-template-rows` as tracks (`{ px }`, `{ fr }` or `{ auto }`), or null; `grid-auto-rows` is
+ * the size of each row past them (`auto` returns it as the last track, `repeat()` expanded).
+ */
+export function gridRowTracks(computed, engine) {
+  const context = { fontSize: computed.fontSize, rootFontSize: engine.rootFontSize, width: engine.media.width, height: engine.media.height };
+  const read = (template) => {
+    if (!template || template === 'none' || template === 'auto') return null;
+    const tracks = [];
+    for (const token of splitValue(template)) {
+      if (/^\[.*\]$/.test(token)) continue;
+      const repeat = /^repeat\(\s*(\d+)\s*,\s*(.+)\)$/s.exec(token);
+      if (repeat) { const inner = splitValue(repeat[2]).map((t) => trackSize(t, context)); for (let i = 0; i < Number(repeat[1]); i++) tracks.push(...inner); continue; }
+      tracks.push(trackSize(token, context));
+    }
+    return tracks.length ? tracks : null;
+  };
+  const rows = read(computed.values.get('grid-template-rows'));
+  const auto = read(computed.values.get('grid-auto-rows'))?.[0] ?? null;
+  if (!rows && !auto) return null;
+  return { rows: rows ?? [], auto };
+}
+
 function trackSize(token, context) {
   if (/^[\d.]+fr$/.test(token)) return { fr: parseFloat(token) };
   const minmax = /^minmax\(\s*([^,]+),\s*(.+)\)$/.exec(token);

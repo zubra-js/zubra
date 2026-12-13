@@ -1020,7 +1020,8 @@ function queueFrame() {
 // style/motion.js's keyframe reader and easing functions, set when it loads.
 let normalize = null;
 let easingOf = null;
-export function setMotion(motion) { ({ normalize, easing: easingOf } = motion); }
+let commitOf = null;
+export function setMotion(motion) { ({ normalize, easing: easingOf, commit: commitOf } = motion); }
 
 function abortError() {
   const error = new Error('The animation was cancelled.');
@@ -1183,7 +1184,8 @@ export class Animation extends EventTarget {
     if (this._held === null) this._start = clock() - at / rate;
   }
   persist() {}
-  commitStyles() {}
+  /** Writes the values it gives its target now into the target's style attribute (to keep them once it's cancelled). */
+  commitStyles() { commitOf?.(this); }
   cancel() {
     if (this.playState === 'idle') return;
     runningAnimations.delete(this);
@@ -1316,6 +1318,7 @@ export function setFocus(doc, element, { fromView = false } = {}) {
     element.dispatchEvent(new FocusEvent('focusin', { bubbles: true, relatedTarget: previous, composed: true }));
     changed(element);
   }
+  doc._focusMoved?.(previous, element);
   if (!fromView) doc._onFocus?.(element);
 }
 

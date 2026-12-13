@@ -13,7 +13,7 @@ import { Keyboard, View, Text, TextInput, Pressable, Image, ScrollView, Modal, P
 import { watch, watchAttributes, watchChildren, touch, setFocus } from '../dom/nodes.js';
 import { InputEvent, Event, KeyboardEvent } from '../dom/events.js';
 import { hasChanged } from '../dom/selectors.js';
-import { viewStyle, textStyle, textLayout, gridColumns, displayOf, accentColor } from '../style/native.js';
+import { viewStyle, textStyle, textLayout, gridColumns, gridRowTracks, displayOf, accentColor } from '../style/native.js';
 import { renderSvg, svgImage } from './svg.js';
 import { styleOf, animatedStyle } from '../style/motion.js';
 import { length } from '../style/values.js';
@@ -116,8 +116,27 @@ export function trackStyles(engine, document) {
     else for (const child of parent.childNodes) if (child.nodeType === 1 && child._computed && engine.asksPlace(child)) restyle(child);
     around(parent);
   });
-  return () => { attributes(); children(); };
+  // `:focus-within`: the elements the focus came into or left, the outermost a rule asks about
+  // styled again (with what's under it).
+  const chainOf = (node) => { const chain = []; for (let up = node; up; up = up.parentNode ?? up.host) if (up.nodeType === 1) chain.push(up); return chain; };
+  document._focusMoved = (previous, element) => {
+    const before = chainOf(previous);
+    const after = chainOf(element);
+    const moved = [...before.filter((up) => !after.includes(up)), ...after.filter((up) => !before.includes(up))];
+    const asked = moved.filter((up) => up.isConnected && engine.asksFocusWithin(up));
+    // Outermost first; one inside another already styled again is covered by it.
+    const done = [];
+    for (const up of asked.sort((a, b) => chainOf(a).length - chainOf(b).length)) {
+      if (done.some((outer) => outer.contains(up) || outer._shadowRoot?.contains?.(up))) continue;
+      done.push(up);
+      again(up);
+    }
+  };
+  return () => { attributes(); children(); document._focusMoved = null; };
 }
+
+/** An element's display as shown: a `display` transition (allow-discrete) keeps it shown meanwhile. */
+const shownDisplay = (computed, element) => displayOf(element._animations?.length ? animatedStyle(computed, element) : computed);
 
 function useNode(node) {
   const version = () => node._version ?? 0;
@@ -233,7 +252,7 @@ function isTextual(engine, element, computed) {
         if (child.nodeType !== 1) return true;
         if (child.localName === 'br') return true;
         const c = computedOf(engine, child, computed);
-        if (displayOf(c) === 'none') return true;
+        if (shownDisplay(c, child) === 'none') return true;
         return isTextual(engine, child, c);
       });
     }
@@ -266,7 +285,7 @@ function itemsOf(engine, element, computed) {
       if (node.nodeType !== 1) continue;
       if (node.localName === 'slot' && node.getRootNode().host) { node._drawnBy = element; visit(slotted(node), parentComputed); continue; }
       const c = computedOf(engine, node, parentComputed);
-      const display = displayOf(c);
+      const display = shownDisplay(c, node);
       if (display === 'none') { node._drawnBy = undefined; continue; }
       node._drawnBy = display === 'contents' ? element : undefined;
       if (display === 'contents') { visit(shownChildren(node), c); continue; }
@@ -368,7 +387,7 @@ const InlineText = React.memo(function InlineText({ node, parentComputed }) {
     } else if (child.nodeType === 1) {
       if (child.localName === 'br') { pieces.push('\n'); continue; }
       const c = computedOf(engine, child, computed);
-      if (displayOf(c) === 'none') continue;
+      if (shownDisplay(c, child) === 'none') continue;
       pieces.push(h(InlineText, { key: keyOf(child), node: child, parentComputed: computed.forChildren ?? computed }));
     }
   }
@@ -499,7 +518,7 @@ function renderContent(element, computed, engine, through = {}) {
   const rendered = out.filter(Boolean);
   if (isGrid) {
     const areas = gridAreas(computed);
-    if (areas && areas[0].length > 1) return areaRows(rendered, items.filter((i) => i.kind !== 'run' || !isBlankRun(i)), areas, computed, engine);
+    if (areas && (areas.length > 1 || areas[0].length > 1)) return areaRows(rendered, items.filter((i) => i.kind !== 'run' || !isBlankRun(i)), areas, computed, engine);
     const columns = gridColumns(computed, engine, engine.widthOf(computed));
     if (columns) return gridRows(rendered, items.filter((i) => i.kind !== 'run' || !isBlankRun(i)), columns, computed, engine);
   }
@@ -516,10 +535,17 @@ function gridAreas(computed) {
   return rows.length ? rows : null;
 }
 
-/** A grid laid out by its areas: each row of the template, its items in their areas' cells. */
+/**
+ * A grid laid out by its areas. The template is cut, where no area crosses the cut, into bands of
+ * rows or of columns, and those again, down to single areas: a sidebar down the side of a header
+ * and a main is a column beside a column of rows. Rows and columns are sized by their tracks.
+ * A template no cut divides (areas wound round each other) falls back to row by row.
+ */
 function areaRows(rendered, items, areas, computed, engine) {
   const style = viewStyle(computed, engine);
-  const tracks = gridColumns(computed, engine) ?? [];
+  const columns = gridColumns(computed, engine, engine.widthOf(computed)) ?? [];
+  const rowTracks = gridRowTracks(computed, engine);
+  const rowTrack = (r) => rowTracks?.rows[r] ?? rowTracks?.auto ?? { auto: true };
   const byArea = new Map();
   const rest = [];
   rendered.forEach((child, index) => {
@@ -527,24 +553,78 @@ function areaRows(rendered, items, areas, computed, engine) {
     if (area && /^[\w-]+$/.test(area) && areas.some((row) => row.includes(area)) && !byArea.has(area)) byArea.set(area, child);
     else rest.push(child);
   });
+  const width = Math.max(...areas.map((row) => row.length));
+  const at = (r, c) => areas[r]?.[c] ?? '.';
+  // ('.' cells are each a space of their own: a cut may pass between them.)
+  const same = (r1, c1, r2, c2) => at(r1, c1) !== '.' && at(r1, c1) === at(r2, c2);
   const placed = new Set();
+  const sizeAlong = (tracks, horizontal, count = tracks.length) => {
+    const flexible = (n) => ({ flexGrow: n, flexShrink: 1, flexBasis: 0, [horizontal ? 'minWidth' : 'minHeight']: 0 });
+    if (!tracks.length) return horizontal ? flexible(count) : {};
+    const fr = tracks.reduce((sum, t) => sum + (t.fr ?? 0), 0);
+    const px = tracks.reduce((sum, t) => sum + (t.px ?? 0), 0);
+    if (fr) return flexible(fr);
+    if (px && tracks.every((t) => t.px !== undefined)) return horizontal ? { width: px } : { height: px };
+    return horizontal ? flexible(tracks.length) : {};
+  };
+  let key = 0;
+  const region = (r0, r1, c0, c1) => {
+    const name = at(r0, c0);
+    let whole = true;
+    for (let r = r0; r < r1 && whole; r++) for (let c = c0; c < c1; c++) if (at(r, c) !== name || (name === '.' && (r1 - r0 > 1 || c1 - c0 > 1))) { whole = false; break; }
+    if (whole) {
+      const child = name !== '.' && !placed.has(name) ? byArea.get(name) : null;
+      if (child) placed.add(name);
+      return child ?? null;
+    }
+    // Between rows first (the usual header / body / footer), then between columns.
+    const rowCuts = [];
+    for (let k = r0 + 1; k < r1; k++) {
+      let crossed = false;
+      for (let c = c0; c < c1; c++) if (same(k - 1, c, k, c)) { crossed = true; break; }
+      if (!crossed) rowCuts.push(k);
+    }
+    if (rowCuts.length) {
+      const bounds = [r0, ...rowCuts, r1];
+      const bands = bounds.slice(0, -1).map((from, i) => {
+        const to = bounds[i + 1];
+        const tracks = Array.from({ length: to - from }, (_, j) => rowTrack(from + j));
+        return h(View, { key: `band-${key++}`, style: { position: 'static', ...sizeAlong(tracks, false) } }, region(from, to, c0, c1));
+      });
+      return h(View, { key: `rows-${key++}`, style: { position: 'static', flexGrow: 1, flexDirection: 'column', rowGap: style.rowGap ?? 0 } }, ...bands);
+    }
+    const columnCuts = [];
+    for (let k = c0 + 1; k < c1; k++) {
+      let crossed = false;
+      for (let r = r0; r < r1; r++) if (same(r, k - 1, r, k)) { crossed = true; break; }
+      if (!crossed) columnCuts.push(k);
+    }
+    if (columnCuts.length) {
+      const bounds = [c0, ...columnCuts, c1];
+      const bands = bounds.slice(0, -1).map((from, i) => {
+        const to = bounds[i + 1];
+        return h(View, { key: `band-${key++}`, style: { position: 'static', ...sizeAlong(columns.slice(from, to), true, to - from) } }, region(r0, r1, from, to));
+      });
+      return h(View, { key: `columns-${key++}`, style: { position: 'static', flexGrow: 1, flexDirection: 'row', columnGap: style.columnGap ?? 0, alignItems: 'stretch' } }, ...bands);
+    }
+    return null;
+  };
+  const whole = region(0, areas.length, 0, width);
+  if (whole !== null || placed.size) return [whole, ...rest];
+  // No cut divides it: row by row, an area over several rows drawn in its first.
+  placed.clear();
   const rows = areas.map((row, r) => {
     const cells = [];
     for (let c = 0; c < row.length; c++) {
       const name = row[c];
       let span = 1;
       while (row[c + span] === name) span++;
-      const track = tracks.slice(c, c + span);
-      const fr = track.reduce((sum, t) => sum + (t.fr ?? 0), 0);
-      const fixed = track.reduce((sum, t) => sum + (t.px ?? 0), 0);
-      const size = fr ? { flexGrow: fr, flexShrink: 1, flexBasis: 0, minWidth: 0 } : fixed ? { width: fixed } : { flexGrow: span, flexShrink: 1, flexBasis: 0, minWidth: 0 };
-      // An area across several rows is drawn in its first.
       const child = name !== '.' && !placed.has(name) ? byArea.get(name) : null;
       if (child) placed.add(name);
-      cells.push(h(View, { key: `${r}-${c}`, style: { position: 'static', ...size } }, child ?? null));
+      cells.push(h(View, { key: `${r}-${c}`, style: { position: 'static', ...sizeAlong(columns.slice(c, c + span), true, span) } }, child ?? null));
       c += span - 1;
     }
-    return h(View, { key: `area-row-${r}`, style: { position: 'static', flexDirection: 'row', columnGap: style.columnGap ?? 0 } }, ...cells);
+    return h(View, { key: `area-row-${r}`, style: { position: 'static', flexDirection: 'row', columnGap: style.columnGap ?? 0, ...sizeAlong([rowTrack(r)], false) } }, ...cells);
   });
   return [...rows, ...rest];
 }
@@ -559,6 +639,7 @@ function gridRows(rendered, items, columns, computed, engine) {
  */
 function GridRows({ rendered, places, columns, computed, engine }) {
   const style = viewStyle(computed, engine);
+  const rowTracks = gridRowTracks(computed, engine);
   const [widths, setWidths] = React.useState({});
   const rows = [];
   let row = [];
@@ -575,7 +656,10 @@ function GridRows({ rendered, places, columns, computed, engine }) {
     if (!row.length) return;
     // (A grid of one short row is left to fill the width: `auto-fit` has it so.)
     if (rows.length || !last) empty(columns.length);
-    rows.push(h(View, { key: `row-${rows.length}`, style: { position: 'static', flexDirection: 'row', columnGap: style.columnGap ?? 0, alignItems: style.alignItems ?? 'stretch' } }, ...row));
+    // Its height: the row's track in grid-template-rows (or grid-auto-rows), if a length.
+    const track = rowTracks?.rows[rows.length] ?? rowTracks?.auto;
+    const height = track?.px !== undefined ? { height: track.px } : track?.fr ? { flexGrow: track.fr, flexBasis: 0 } : null;
+    rows.push(h(View, { key: `row-${rows.length}`, style: { position: 'static', flexDirection: 'row', columnGap: style.columnGap ?? 0, alignItems: style.alignItems ?? 'stretch', ...height } }, ...row));
     row = [];
     used = 0;
   };
