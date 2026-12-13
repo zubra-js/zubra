@@ -137,3 +137,10 @@ test('commitStyles() keeps where an animation had got to, in the style attribute
   assert.equal(style.opacity, 0.3, 'drawn from the style attribute once the animation is gone');
   renderer.unmount();
 });
+
+test('a property declared and then taken back by inherit (with nothing to inherit) has no value, and styles all the same', async () => {
+  const renderer = await page('.a { width: 123px; height: 31px; } .a.b { width: inherit; }', '<div class="a b">x</div>');
+  const box = views(renderer, (s) => s.height === 31)[0];
+  assert.equal(flat(box.props.style).width, undefined);
+  renderer.unmount();
+});

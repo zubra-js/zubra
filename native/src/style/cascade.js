@@ -403,7 +403,8 @@ export class StyleEngine {
     // query container's width or height (the small viewport's when there's none), as pixels.
     for (const name of own) {
       const value = values.get(name);
-      if (!value.includes('cq') || !/\dcq(w|h|i|b|min|max)\b/.test(value)) continue;
+      // (Declared and then taken back, `width: inherit` with nothing to inherit: there's no value.)
+      if (typeof value !== 'string' || !value.includes('cq') || !/\dcq(w|h|i|b|min|max)\b/.test(value)) continue;
       const size = this.containerSize(parent);
       values.set(name, value.replace(/(-?[\d.]+)cq(w|h|i|b|min|max)\b/g, (_, n, unit) => {
         const of = unit === 'w' || unit === 'i' ? size.width : unit === 'h' || unit === 'b' ? size.height : unit === 'min' ? Math.min(size.width, size.height) : Math.max(size.width, size.height);
