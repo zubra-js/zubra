@@ -10,7 +10,7 @@
 // `load` that runs on the phone.
 
 import { restoreStorage, defaultStorage, defaultFileSystem } from './storage.js';
-import { createOffline, fileStore, asyncStore, memoryStore } from './offline.js';
+import { createOffline, fileStore, asyncStore, memoryStore, formSnapshot, formIndex, findForm, checkAgainst, fillForm } from './offline.js';
 import { formEntries, resolveURL } from './dom/nodes.js';
 import { parseInto } from './dom/parse.js';
 import { StyleEngine } from './style/cascade.js';
@@ -36,7 +36,7 @@ export function createApp(options = {}) {
   const engine = new StyleEngine(document, { styles: options.styles, media: options.media });
   const listeners = new Set();
   const linked = new Map(); // stylesheet URL → its text (or a promise of it)
-  let state = { status: 'idle', url: null, error: null, offline: null, waiting: 0 };
+  let state = { status: 'idle', url: null, error: null, offline: null, waiting: 0, conflicts: 0 };
   let generation = 0;
   // `offline`: pages kept to show without a connection, and posts kept until it's back.
   const offline = options.offline
@@ -123,14 +123,60 @@ export function createApp(options = {}) {
   /** Sends the posts kept while offline (once the connection is back). */
   async function flushOffline() {
     if (!offline) return;
-    const { sent, refused, left } = await offline.flush((kept) => post(kept.action, kept.entries, kept.multipart, kept.origin).then((r) => r.status));
-    if (!sent && !refused.length) return;
-    const text = refused.length
-      ? `${refused.length === 1 ? 'A change' : `${refused.length} changes`} made offline couldn’t be saved (the server refused ${refused.length === 1 ? 'it' : 'them'}).`
-      : `${sent === 1 ? 'A change' : `${sent} changes`} made offline ${sent === 1 ? 'was' : 'were'} saved.`;
-    set({ waiting: left, notice: { text } });
+    const { sent, refused, conflicted, left } = await offline.flush(async (kept) => {
+      // Sent only over the page as it was when the change was made: someone may have changed it since.
+      let entries = kept.entries;
+      if (kept.baseline) {
+        const now = await request(kept.page);
+        let form = null;
+        if (now.status < 400) {
+          const inert = document._inertDocument();
+          const holder = inert.createDocumentFragment();
+          parseInto(holder, now.text, inert);
+          form = findForm(holder, kept, now.url || kept.page);
+        }
+        const check = checkAgainst(kept, form);
+        if (!check.ok) return { conflict: check.why };
+        entries = check.entries;
+      }
+      const response = await post(kept.action, entries, kept.multipart, kept.origin);
+      return { status: response.status };
+    });
+    if (!sent && !refused.length && !conflicted.length) return;
+    const lines = [];
+    if (sent) lines.push(`${sent === 1 ? 'A change' : `${sent} changes`} made offline ${sent === 1 ? 'was' : 'were'} saved.`);
+    if (conflicted.length) lines.push(`${conflicted.length === 1 ? 'A change' : `${conflicted.length} changes`} made offline ${conflicted.length === 1 ? 'wasn’t' : 'weren’t'} sent: ${conflicted.length === 1 ? 'its page' : 'their pages'} changed since. Review ${conflicted.length === 1 ? 'it' : 'them'} before sending.`);
+    if (refused.length) lines.push(`${refused.length === 1 ? 'A change' : `${refused.length} changes`} made offline couldn’t be saved (the server refused ${refused.length === 1 ? 'it' : 'them'}).`);
+    set({ waiting: left, conflicts: (await offline.conflicts()).length, notice: { text: lines.join(' ') } });
   }
 
+  /**
+   * A change made offline that its page changed under: the page as it is now, with the change put
+   * back into its form, for a person to check against what's there and send (or leave).
+   */
+  async function reviewConflict(id) {
+    if (!offline) return;
+    const list = await offline.conflicts();
+    const one = id === undefined ? list[0] : list.find((c) => c.id === id);
+    if (!one) return;
+    await navigate(one.page);
+    const form = findForm(document, one, globalThis.location.href);
+    await offline.resolve(one.id);
+    const left = (await offline.conflicts()).length;
+    if (!form) {
+      set({ conflicts: left, notice: { text: 'The form for this change isn’t on its page any more, so it was let go of.' } });
+      return;
+    }
+    fillForm(form, one.entries);
+    form.scrollIntoView?.();
+    set({ conflicts: left, notice: { text: 'Your change from offline is filled in over the latest. Check it, then send it — or leave the page to let it go.' } });
+  }
+
+  async function discardConflict(id) {
+    if (!offline) return;
+    await offline.resolve(id);
+    set({ conflicts: (await offline.conflicts()).length });
+  }
 
   // ---- showing a page --------------------------------------------------------------------------
 
@@ -395,12 +441,20 @@ export function createApp(options = {}) {
       response = await post(action, entries, multipart, origin);
     } catch (error) {
       if (mine !== generation) return;
-      if (!offline) { set({ status: 'error', error }); return; }
-      // No connection: kept, to send when it's back (its files are on the phone already).
-      const waiting = await offline.keep({
-        action, multipart, origin,
+      // (A form marked data-offline="never" needs the connection: it isn't kept.)
+      if (!offline || form.getAttribute('data-offline') === 'never') { set({ status: 'error', error }); return; }
+      // No connection: kept, to send when it's back (its files are on the phone already), with
+      // what the form showed before it was changed, so it isn't sent over a change made since.
+      const page = globalThis.location.href;
+      const snapshot = formSnapshot(form);
+      const kept = {
+        action, multipart, origin, page,
         entries: entries.map(([k, v]) => [k, isFile(v) ? { uri: v.uri, name: v.name, type: v.type } : String(v)]),
-      });
+      };
+      if (form.getAttribute('data-offline') !== 'always') {
+        Object.assign(kept, { baseline: snapshot.shown, hiddenNames: snapshot.hidden.map(([name]) => name), formIndex: formIndex(form, kept, page) });
+      }
+      const waiting = await offline.keep(kept);
       set({ status: 'ready', waiting, offline: state.offline ?? { since: null }, notice: { text: 'You’re offline. This is kept on the phone and will be sent when you’re back online.' } });
       return;
     }
@@ -442,6 +496,10 @@ export function createApp(options = {}) {
     submit,
     /** Sends what was kept while offline: the app calls it when it comes back to the front. */
     flushOffline,
+    /** The changes made offline that the page changed under, each waiting for a look. */
+    conflicts: () => offline?.conflicts() ?? Promise.resolve([]),
+    reviewConflict,
+    discardConflict,
     reload: () => navigate(globalThis.location.href, { history: 'replace', reload: true }),
     back() {
       if (!globalThis.history.canGoBack) return false;
@@ -450,6 +508,8 @@ export function createApp(options = {}) {
     },
     start() {
       resolveRelativeFetches();
+      // What a last launch left kept or held, counted for the bar.
+      if (offline) Promise.all([offline.waiting(), offline.conflicts()]).then(([waiting, held]) => { if (waiting || held.length) set({ waiting, conflicts: held.length }); }, () => {});
       const start = new URL(options.start ?? '/', base()).href;
       globalThis.location._set(start);
       // `storage`: localStorage as it was at the last launch, before any component reads it.

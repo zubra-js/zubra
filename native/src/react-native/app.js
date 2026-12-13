@@ -80,8 +80,9 @@ export function ZubraApp({ app, style, loading: Loading, error: ErrorScreen }) {
   return h(View, { style: [styles.fill, style] },
     first ? (Loading ? h(Loading) : h(View, { style: styles.center }, h(Text, { style: styles.muted }, 'Loading…'))) : h(DocumentView, { document: app.document, engine: app.engine, style: clear }),
     state.status === 'loading' && !first ? h(View, { style: styles.bar }) : null,
-    state.offline || state.waiting ? h(View, { style: [styles.offline, { top: clear.paddingTop }], accessibilityLiveRegion: 'polite' },
-      h(Text, { style: styles.offlineText }, offlineLine(state))) : null,
+    state.offline || state.waiting || state.conflicts ? h(View, { style: [styles.offline, { top: clear.paddingTop }], accessibilityLiveRegion: 'polite' },
+      h(Text, { style: styles.offlineText }, offlineLine(state)),
+      state.conflicts ? h(Pressable, { accessibilityRole: 'button', onPress: () => app.reviewConflict(), hitSlop: 8 }, h(Text, { style: [styles.offlineText, styles.review] }, 'Review')) : null) : null,
     notice ? h(Pressable, { style: [styles.toast, { bottom: undefined, top: clear.paddingTop + 12 }], onPress: () => setNotice(null), accessibilityLiveRegion: 'assertive' }, h(Text, { style: styles.toastText }, notice.text)) : null,
     state.status === 'error' && app.document.body.firstChild ? h(Pressable, { style: styles.toast, onPress: () => app.reload() },
       h(Text, { style: styles.toastText }, `${message(state.error)} — tap to retry`)) : null);
@@ -111,6 +112,7 @@ export function offlineLine(state) {
     }
   }
   if (state.waiting) parts.push(`${state.waiting} ${state.waiting === 1 ? 'change' : 'changes'} waiting to send`);
+  if (state.conflicts) parts.push(`${state.conflicts} ${state.conflicts === 1 ? 'change needs' : 'changes need'} a look before sending`);
   return parts.join(' · ');
 }
 
@@ -138,7 +140,8 @@ const styles = StyleSheet.create({
   bar: { position: 'absolute', top: StatusBar.currentHeight ?? 0, left: 0, right: 0, height: 3, backgroundColor: '#2563eb' },
   toast: { position: 'absolute', bottom: 24, left: 16, right: 16, padding: 14, borderRadius: 10, backgroundColor: '#18181b' },
   toastText: { color: '#fff', textAlign: 'center' },
-  offline: { position: 'absolute', left: 0, right: 0, paddingVertical: 4, paddingHorizontal: 12, backgroundColor: '#3f3f46' },
+  offline: { position: 'absolute', left: 0, right: 0, paddingVertical: 4, paddingHorizontal: 12, backgroundColor: '#3f3f46', flexDirection: 'row', justifyContent: 'center', alignItems: 'center', columnGap: 12 },
+  review: { fontWeight: '700', textDecorationLine: 'underline' },
   offlineText: { color: '#fff', fontSize: 12, textAlign: 'center' },
   button: { marginTop: 20, paddingVertical: 12, paddingHorizontal: 20, borderRadius: 999, backgroundColor: '#2563eb' },
   buttonText: { color: '#fff', fontWeight: '600' },

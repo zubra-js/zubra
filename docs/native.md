@@ -69,7 +69,7 @@ Set `package.json`'s `"main"` to `"index.js"`, change `../src` to wherever your 
 | A script the server's page names | Nowhere. Pass a stand-in with `createApp`'s `scripts` option |
 | Sign-in | Your server's cookie, which the phone keeps |
 | `localStorage` | The phone. Add `storage: true` to keep it between launches |
-| Pages and forms without a connection | The phone, with `offline: true`: pages seen open as they were, forms wait until the connection is back |
+| Pages and forms without a connection | The phone, with `offline: true`: pages seen open as they were, forms wait until the connection is back, and one whose page changed meanwhile waits for you to review it instead of overwriting the change |
 | A service worker's script | Nowhere. Alerts (`showNotification`, a tap opening its page) the phone does itself |
 
 A page that uses a component the app wasn't built with still shows the HTML the server sent; that part just doesn't respond. So a change to a page shows at once, and a change to a component needs a new build of the app.
