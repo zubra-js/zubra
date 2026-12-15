@@ -163,16 +163,16 @@ A sibling: needed only for `'use route'` and `'use layout'` components, in an ap
 
 ### `@zubra/native`
 
-A sibling: needed only to run a Zubra app on Android or iOS. [A Zubra app on a phone](native.md) has the steps. On npm since 6.0.6, and Experimental throughout: the native DOM, the style engine and the renderer may change in any release while apps find what's missing.
+A sibling: needed only to run a Zubra app on Android or iOS. [A Zubra app on a phone](native.md) has the steps. On npm since 6.0.6. Since 6.1.0 the entries an app uses (the app itself, the first import, the stores and the Metro setup) are Supported **on Android**; the native DOM and the style engine stay Experimental while apps find what's missing, and so does every entry on iOS, which hasn't been run on a device.
 
 | Entry | Tier | Tested by | Used by |
 |---|---|---|---|
-| `@zubra/native` | Experimental | Native job (`native/`, and the example app's Android bundle run in Node) | The native example (Field HQ), Potomac HQ's phone app |
+| `@zubra/native` | Supported (Android) | Native job (`native/`, and the example app's Android bundle run in Node) | The native example (Field HQ), Potomac HQ's phone app |
 | `@zubra/native/dom` | Experimental | Same | `@zubra/native/install`; tests that run components without React Native |
-| `@zubra/native/install` | Experimental | Same | The first import of an app's entry |
+| `@zubra/native/install` | Supported (Android) | Same | The first import of an app's entry |
 | `@zubra/native/style` | Experimental | Same | The renderer; previews |
-| `@zubra/native/storage` | Experimental | Same | `createApp`'s `storage` option; a `@zubra/sync` store kept on the phone |
-| `@zubra/native/metro` | Experimental | The example app's Android bundle | An app's `metro.config.js` |
+| `@zubra/native/storage` | Supported (Android) | Same | `createApp`'s `storage` option; a `@zubra/sync` store kept on the phone |
+| `@zubra/native/metro` | Supported (Android) | The example app's Android bundle | An app's `metro.config.js` |
 | `@zubra/native/metro/transformer` | Experimental | Same | `@zubra/native/metro` |
 
 ### Tooling packages

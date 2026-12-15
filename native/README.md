@@ -2,7 +2,7 @@
 
 A Zubra app on Android and iOS, drawn with native views. The app's own server renders its pages as it does for a browser; the phone hydrates them with the components bundled into the app and draws them with React Native. Links and forms go back to the server, so `load`, actions, sign-in and the rest of the server stay as they are.
 
-> Experimental: it may change in any release. It runs the compiler's `abi: 5` output, which is frozen for 6.x, and needs nothing new from Zubra itself.
+> Supported on Android since 6.1.0 (`@zubra/native`, `/install`, `/storage`, `/metro`): changed only in a minor, with a changelog entry that says what to do. `/dom`, `/style` and iOS are Experimental. It runs the compiler's `abi: 5` output, which is frozen for 6.x, and needs nothing new from Zubra itself.
 
 In an Expo app:
 

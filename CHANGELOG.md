@@ -2,6 +2,12 @@
 
 All notable changes. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/): from 1.0.0, the authoring formats, the CLI and the runtime's public API change incompatibly only in a new major version.
 
+## 6.1.0 — (date of release)
+
+### Changed
+
+- **`@zubra/native` is Supported on Android.** `@zubra/native`, `/install`, `/storage` and `/metro` now change only in a minor, with an entry here that says what to do; before, any release could. Potomac HQ's phone app runs on them, and the offline data's sign-out handling and a security audit came first (6.0.10). `/dom`, `/style`, `/metro/transformer` and every entry on iOS stay Experimental. Why: `plan/decisions/native-supported.md`. Nothing to change in an app.
+
 ## 6.0.9 — 2026-12-13
 
 ### Added
