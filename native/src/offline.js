@@ -8,6 +8,7 @@
 const PAGES = 40; // pages kept, the least recently seen let go of first
 const OUTBOX = 'outbox';
 const CONFLICTS = 'conflicts';
+const IDENTITY = 'identity';
 
 /** A key-value store: `{ get(key), set(key, text), remove(key) }`, each async. */
 export function memoryStore() {
@@ -60,8 +61,54 @@ export function createOffline(store) {
   let held = null;
   const conflicts = async () => (held ??= JSON.parse((await store.get(CONFLICTS)) ?? '[]'));
   let sending = null;
+  // Who the kept pages and posts belong to: the server's X-Zubra-Identity, or null when it names
+  // nobody (signed out, or a server that doesn't say).
+  let who;
+  const identity = async () => (who === undefined ? (who = JSON.parse((await store.get(IDENTITY)) ?? 'null')) : who);
+
+  /** Lets go of every kept page, and of the posts and held changes not made by `keep` (or all). */
+  async function wipePages() {
+    for (const entry of await pages()) await store.remove(`page:${entry.url}`);
+    index = [];
+    await store.set('pages', '[]');
+  }
 
   return {
+    /**
+     * The server named who's signed in now. Kept pages are someone's: when that changes (signed
+     * out, the session ended, someone else signed in) they're let go of. Kept posts wait while
+     * nobody is signed in (they're sent once the same person is back), and are let go of when
+     * someone else signs in. Returns what was let go of.
+     */
+    async identify(next) {
+      const was = await identity();
+      if (next === undefined || next === was) return { pages: false, posts: 0 };
+      await wipePages();
+      let dropped = 0;
+      if (next !== null) {
+        const list = await queue();
+        const mine = list.filter((post) => (post.who ?? null) === next);
+        dropped = list.length - mine.length;
+        outbox = mine;
+        await store.set(OUTBOX, JSON.stringify(mine));
+        held = (await conflicts()).filter((one) => (one.who ?? null) === next);
+        await store.set(CONFLICTS, JSON.stringify(held));
+      }
+      who = next;
+      await store.set(IDENTITY, JSON.stringify(next));
+      return { pages: true, posts: dropped };
+    },
+    identity,
+    /** Clear-Site-Data: "cache" lets go of the kept pages and stylesheets, "storage" of the posts and held changes too. */
+    async clear({ cache = false, storage = false } = {}) {
+      if (cache || storage) await wipePages();
+      if (storage) {
+        outbox = [];
+        held = [];
+        await store.set(OUTBOX, '[]');
+        await store.set(CONFLICTS, '[]');
+      }
+    },
     /** A page loaded: kept, as the copy to show without a connection. */
     async savePage(url, html, status) {
       if (status >= 400 || !html) return;
@@ -85,7 +132,7 @@ export function createOffline(store) {
     /** A form that couldn't be sent: kept, in order, to send when the connection is back. */
     async keep(post) {
       const list = await queue();
-      list.push({ ...post, at: new Date().toISOString() });
+      list.push({ ...post, who: await identity(), at: new Date().toISOString() });
       await store.set(OUTBOX, JSON.stringify(list));
       return list.length;
     },
@@ -103,6 +150,7 @@ export function createOffline(store) {
         let sent = 0;
         const refused = [];
         const conflicted = [];
+        let signedOut = false;
         while (list.length) {
           let result;
           try {
@@ -110,14 +158,17 @@ export function createOffline(store) {
           } catch {
             break; // still offline
           }
+          // Nobody signed in: it waits for the same person to sign in again, and so does the rest.
+          if (result.signedOut) { signedOut = true; break; }
           const post = list.shift();
+          if (result.someoneElse) { refused.push({ ...post, status: 0, someoneElse: true }); await store.set(OUTBOX, JSON.stringify(list)); continue; }
           if (result.conflict) { const one = { ...post, why: result.conflict, id: `${post.at}-${held.length}` }; held.push(one); conflicted.push(one); }
           else if (result.status >= 400) refused.push({ ...post, status: result.status });
           else sent++;
           await store.set(OUTBOX, JSON.stringify(list));
           if (result.conflict) await store.set(CONFLICTS, JSON.stringify(held));
         }
-        return { sent, refused, conflicted, left: list.length };
+        return { sent, refused, conflicted, signedOut, left: list.length };
       })().finally(() => { sending = null; });
       return sending;
     },

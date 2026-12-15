@@ -130,7 +130,16 @@ function Failure({ error, retry }) {
 }
 
 /** Links off the site open in the phone's browser. */
-export const openExternal = (url) => Linking.openURL(url);
+/**
+ * A link off the site, to the phone's browser or the app for it. Only the kinds a page means for
+ * people (the web, mail, calls, texts, maps): any other scheme could start whatever app claims it.
+ */
+export const openExternal = (url) => {
+  let scheme = '';
+  try { scheme = new URL(url).protocol; } catch { return undefined; }
+  if (!/^(https?|mailto|tel|sms|geo):$/.test(scheme)) return undefined;
+  return Linking.openURL(url);
+};
 
 const styles = StyleSheet.create({
   fill: { flex: 1, backgroundColor: '#fff' },
