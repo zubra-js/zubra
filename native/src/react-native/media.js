@@ -210,6 +210,12 @@ export function AudioView({ node, style, text }) {
     h(Text, { style: { marginLeft: 8, fontVariant: ['tabular-nums'], color: text?.color ?? 'black' } }, `${clock(node.currentTime)} / ${clock(node.duration)}`));
 }
 
+/** Where a sandboxed frame from the app's own site is shown: an origin that belongs to nobody. */
+export const SANDBOXED = 'https://sandboxed.invalid/';
+const safeURL = (href, base) => { try { return new URL(href, base).href; } catch { return null; } };
+const sameOrigin = (a, b) => { try { return new URL(a).origin === new URL(b).origin; } catch { return false; } };
+const escapeAttribute = (text) => String(text).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+
 export function IframeView({ node, style }) {
   useVersion(node);
   const box = sized(node, style, null);
@@ -221,17 +227,44 @@ export function IframeView({ node, style }) {
     node._webview = ref;
     return () => { if (node._webview === ref) node._webview = null; };
   }, [node]);
+  const sandbox = node.getAttribute('sandbox');
+  const scripts = sandbox === null || /\ballow-scripts\b/.test(sandbox);
+  const here = globalThis.location?.href;
+  const url = src ? safeURL(src, here) : null;
+  // A frame sandboxed without allow-same-origin has an origin of its own in a browser, so its
+  // scripts can't act as the page. A WebView shares the app's cookies, so one loaded from the
+  // app's own site would run as the signed-in person: its page is fetched here instead and shown
+  // at an origin that is nobody's, with a <base> back to where it came from.
+  const opaque = sandbox !== null && !/\ballow-same-origin\b/.test(sandbox);
+  const ownSite = opaque && (srcdoc !== null || (url !== null && sameOrigin(url, here)));
+  const [fetched, setFetched] = React.useState(null);
+  React.useEffect(() => {
+    if (!Web || !ownSite || srcdoc !== null || !url) return undefined;
+    let live = true;
+    setFetched(null);
+    Promise.resolve().then(() => globalThis.fetch(url)).then((response) => response.text()).then(
+      (html) => { if (live) setFetched({ url, html }); },
+      () => { if (live) { setFetched({ url, html: '' }); node.dispatchEvent(new (globalThis.Event)('error')); } });
+    return () => { live = false; };
+  }, [Web, ownSite, srcdoc, url, node]);
   if (!Web) {
-    const url = src ? new URL(src, globalThis.location?.href).href : null;
     return h(View, { style: { ...box, alignItems: 'center', justifyContent: 'center', borderWidth: box.borderWidth ?? 1, borderColor: box.borderColor ?? 'rgb(204, 204, 204)' } },
       url ? h(Pressable, { accessibilityRole: 'link', onPress: () => Linking.openURL(url) }, h(Text, { style: { color: 'rgb(0, 0, 238)', textDecorationLine: 'underline' } }, node.title || 'Open')) : null);
   }
-  const sandbox = node.getAttribute('sandbox');
-  const scripts = sandbox === null || /\ballow-scripts\b/.test(sandbox);
-  const source = srcdoc !== null ? { html: srcdoc, baseUrl: globalThis.location?.href } : src ? { uri: new URL(src, globalThis.location?.href).href } : { html: '' };
+  let source;
+  if (ownSite) {
+    const html = srcdoc ?? (fetched?.url === url ? fetched.html : null);
+    if (html === null) return h(View, { style: box });
+    source = { html: `<base href="${escapeAttribute(srcdoc !== null ? here ?? '' : url)}">${html}`, baseUrl: SANDBOXED };
+  } else {
+    source = srcdoc !== null ? { html: srcdoc, baseUrl: here } : url ? { uri: url } : { html: '' };
+  }
   return h(View, { style: box },
     h(Web, {
       ref, source, style: { flex: 1, backgroundColor: 'transparent' }, javaScriptEnabled: scripts, originWhitelist: ['*'],
+      thirdPartyCookiesEnabled: false,
+      // Nor can it go back to being the app's site: a load of a page there, in the frame, is refused.
+      onShouldStartLoadWithRequest: ownSite ? (request) => !sameOrigin(request.url, here) : undefined,
       // (Its own links stay in it, as an iframe's do; a target=_top one goes to the app.)
       setSupportMultipleWindows: false, mediaPlaybackRequiresUserAction: true, allowsInlineMediaPlayback: true,
       accessibilityLabel: node.title || undefined,
@@ -246,7 +279,7 @@ export function IframeView({ node, style }) {
         // Its origin is the page's that sent it, wherever the frame has gone since it opened.
         let origin = 'null';
         try { origin = event.nativeEvent.url ? new URL(event.nativeEvent.url).origin : 'null'; } catch { origin = 'null'; }
-        if (srcdoc !== null || origin === 'null' || /^(about|data|blob):/.test(event.nativeEvent.url ?? '')) origin = 'null';
+        if (opaque || srcdoc !== null || origin === 'null' || /^(about|data|blob):/.test(event.nativeEvent.url ?? '')) origin = 'null';
         Object.defineProperties(message, { data: { value: data }, source: { value: node.contentWindow }, origin: { value: origin } });
         globalThis.window?.dispatchEvent?.(message);
       },

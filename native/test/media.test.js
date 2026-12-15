@@ -6,7 +6,7 @@ import { settle } from './support/setup.js';
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
 import { DocumentView } from '../src/react-native/render.js';
-import { useMediaLibraries } from '../src/react-native/media.js';
+import { useMediaLibraries, SANDBOXED } from '../src/react-native/media.js';
 import { StyleEngine } from '../src/style/index.js';
 
 /** A player as expo-video's createVideoPlayer or expo-audio's createAudioPlayer makes one. */
@@ -104,7 +104,7 @@ test('<audio controls> draws a play button; without controls it isn’t drawn', 
 
 test('an <iframe> is a WebView of its page; load fires, and postMessage goes both ways', async () => {
   made.length = 0;
-  const renderer = await page('<iframe src="/preview/1" title="Preview" sandbox="allow-scripts" style="width: 100%; height: 300px"></iframe>');
+  const renderer = await page('<iframe src="/preview/1" title="Preview" sandbox="allow-scripts allow-same-origin" style="width: 100%; height: 300px"></iframe>');
   const frame = document.querySelector('iframe');
   const web = renderer.root.findAll((n) => n.type === 'NativeWebView')[0];
   assert.equal(web.props.source.uri, new URL('/preview/1', location.href).href);
@@ -133,9 +133,38 @@ test('an <iframe> is a WebView of its page; load fires, and postMessage goes bot
   renderer.unmount();
   const sandboxed = await page('<iframe srcdoc="<p>Hi</p>" sandbox></iframe>');
   const doc = sandboxed.root.findAll((n) => n.type === 'NativeWebView')[0];
-  assert.equal(doc.props.source.html, '<p>Hi</p>');
+  assert.equal(doc.props.source.html, `<base href="${location.href}"><p>Hi</p>`);
+  assert.equal(doc.props.source.baseUrl, SANDBOXED, 'a sandboxed srcdoc has no origin of the page’s either');
   assert.equal(doc.props.javaScriptEnabled, false, 'a sandbox without allow-scripts runs none');
   sandboxed.unmount();
+});
+
+test('a frame from the app’s own site, sandboxed without allow-same-origin, is shown at an origin that is nobody’s: its scripts can’t act as the signed-in person', async () => {
+  const fetched = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => { fetched.push(String(url)); return { text: async () => '<p>A client site</p><script>fetch("/clients")</script>' }; };
+  try {
+    const renderer = await page('<iframe src="/builder/preview/tok/" sandbox="allow-scripts"></iframe>');
+    await act(async () => { await settle(); await new Promise((resolve) => setTimeout(resolve, 0)); await settle(); });
+    const web = renderer.root.findAll((n) => n.type === 'NativeWebView')[0];
+    const url = new URL('/builder/preview/tok/', location.href).href;
+    assert.deepEqual([...new Set(fetched)], [url], 'its page comes through the app, as a browser loads the frame');
+    assert.equal(web.props.source.uri, undefined, 'not loaded at the app’s own origin');
+    assert.equal(web.props.source.baseUrl, SANDBOXED);
+    assert.equal(web.props.source.html, `<base href="${url}"><p>A client site</p><script>fetch("/clients")</script>`);
+    assert.equal(web.props.thirdPartyCookiesEnabled, false);
+    assert.equal(web.props.onShouldStartLoadWithRequest({ url }), false, 'nor can it go back to being the site');
+    assert.equal(web.props.onShouldStartLoadWithRequest({ url: 'https://cdn.example/x.js' }), true);
+    const origins = [];
+    window.addEventListener('message', (event) => origins.push(event.origin));
+    web.props.onMessage({ nativeEvent: { data: 'hi', url: SANDBOXED } });
+    assert.deepEqual(origins, ['null'], 'its messages come from no origin, as a browser says');
+    renderer.unmount();
+    // Someone else's site keeps its own origin: the WebView's cookies there aren't the app's.
+    const other = await page('<iframe src="https://maps.example/embed" sandbox="allow-scripts"></iframe>');
+    assert.equal(other.root.findAll((n) => n.type === 'NativeWebView')[0].props.source.uri, 'https://maps.example/embed');
+    other.unmount();
+  } finally { globalThis.fetch = realFetch; }
 });
 
 test('a file name from the page can’t leave the cache folder', async () => {
@@ -145,4 +174,12 @@ test('a file name from the page can’t leave the cache folder', async () => {
   const blob = new File([new Uint8Array([1, 2, 3])], '../../../files/secret.db', { type: 'image/jpeg' });
   assert.ok(blob.uri.startsWith('file:///cache/') && !blob.uri.slice('file:///cache/'.length).includes('/'), `${blob.uri}: directly in the cache folder`);
   assert.match(written.pop(), /^zubra-\d+-\d+-_.._.._files_secret\.db$/);
+});
+
+test('a link off the site opens only the kinds meant for people: the web, mail, calls, texts and maps', async () => {
+  const { openExternal } = await import('../src/react-native/app.js');
+  const { Linking } = await import('react-native');
+  Linking.opened.length = 0;
+  for (const url of ['https://example.com/', 'mailto:a@b.example', 'tel:+13045550100', 'sms:+13045550100', 'geo:39.4,-79.4', 'intent://scan/#Intent;scheme=zxing;end', 'file:///data/data/app/files/x', 'javascript:alert(1)', 'not a url', 'someapp://do-something']) openExternal(url);
+  assert.deepEqual(Linking.opened, ['https://example.com/', 'mailto:a@b.example', 'tel:+13045550100', 'sms:+13045550100', 'geo:39.4,-79.4']);
 });
