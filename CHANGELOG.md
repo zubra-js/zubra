@@ -2,6 +2,14 @@
 
 All notable changes. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/): from 1.0.0, the authoring formats, the CLI and the runtime's public API change incompatibly only in a new major version.
 
+## 6.0.10 — 2026-12-15
+
+### Security
+
+- **`@zubra/native`: what the phone keeps offline belongs to whoever is signed in.** A server that sends `X-Zubra-Identity` (an opaque value per person, the same each time) with each signed-in page lets the app keep offline data to that person. When it changes or goes, the kept pages are let go of; a change kept offline waits while nobody is signed in, is sent once the same person is back, and is let go of, never sent, when someone else signs in. A replay answered 401 waits too. `Clear-Site-Data` is honoured as a browser does: `"cache"` lets go of kept pages, `"storage"` of kept changes and `localStorage`. Before, signing out left the kept pages on the phone for whoever picked it up next. A server that sends no identity keeps working as before.
+- **`@zubra/native`: a sandboxed frame from the app's own site can't act as the signed-in person.** On Android a WebView shares the app's cookies, so an `<iframe sandbox="allow-scripts">` from the app's own origin ran its scripts with the session. In a browser it gets an origin of its own. Its page is now fetched by the app and shown at `https://sandboxed.invalid/` with a `<base>` back to where it came from, with third-party cookies off; a load of the app's own site inside it is refused, and its messages come from origin `"null"`.
+- **`@zubra/native`: a link off the site opens only `http(s)`, `mailto`, `tel`, `sms` and `geo`.** Another scheme (`intent:`, `file:`, an app's own) could start whatever app claims it.
+
 ## 6.0.9 — 2026-12-13
 
 ### Added
