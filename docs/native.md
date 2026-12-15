@@ -2,7 +2,7 @@
 
 `@zubra/native` puts a server-rendered Zubra app on a phone. The server sends the same pages it sends a browser; the app draws them with React Native's own views instead of a web view, and your components run in it unchanged. Links, forms, `load`, actions and sign-in still go to your server. It's for an app you already have on the web: there are no screens to write again.
 
-> **Experimental.** It may change in any release. It's been used on Android, in an emulator; iOS builds, and hasn't been tried.
+> **Supported on Android** since 6.1.0: `createApp` and what an app imports change only in a minor, with a changelog entry that says what to do. It runs Potomac HQ's phone app. The native DOM and style engine (`/dom`, `/style`) stay Experimental, and so does **iOS**, which builds and hasn't been tried. [Stability](stability.md#zubranative) has each entry.
 
 ## Try the example
 
