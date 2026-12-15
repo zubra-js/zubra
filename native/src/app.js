@@ -56,7 +56,7 @@ export function createApp(options = {}) {
     const headers = { Accept: 'text/html,application/xhtml+xml', 'X-Zubra-Client': 'native', ...options.headers, ...init.headers };
     const response = await doFetch(url, { credentials: 'include', redirect: 'follow', ...init, headers });
     const text = await response.text();
-    return { status: response.status, url: response.url || url, text, type: response.headers?.get?.('content-type') ?? '' };
+    return { status: response.status, url: response.url || url, text, type: response.headers?.get?.('content-type') ?? '', header: (name) => response.headers?.get?.(name) ?? null };
   }
 
   /**
@@ -69,7 +69,7 @@ export function createApp(options = {}) {
       xhr.open('POST', url);
       xhr.withCredentials = true;
       for (const [name, value] of Object.entries({ Accept: 'text/html,application/xhtml+xml', 'X-Zubra-Client': 'native', ...options.headers, ...headers })) xhr.setRequestHeader(name, value);
-      xhr.onload = () => resolve({ status: xhr.status, url: xhr.responseURL || url, text: xhr.responseText, type: xhr.getResponseHeader('content-type') ?? '' });
+      xhr.onload = () => resolve({ status: xhr.status, url: xhr.responseURL || url, text: xhr.responseText, type: xhr.getResponseHeader('content-type') ?? '', header: (name) => xhr.getResponseHeader(name) });
       xhr.onerror = xhr.ontimeout = () => reject(new Error('Network request failed'));
       xhr.send(body);
     });
@@ -113,9 +113,36 @@ export function createApp(options = {}) {
   }
 
   /** A page that came: kept for offline, and what was waiting for the connection sent. */
-  function online(url, response) {
+  /** Who a response says is signed in: its X-Zubra-Identity, or null. */
+  const identityOf = (response) => response.header?.('x-zubra-identity') || null;
+
+  /**
+   * What a response says about what the phone keeps: `Clear-Site-Data` lets go of it (as a
+   * browser does), and a change of who's signed in (X-Zubra-Identity) lets go of the kept pages
+   * and of the posts kept for someone else.
+   */
+  async function observe(response) {
     if (!offline) return;
-    offline.savePage(url, response.text, response.status).catch(() => {});
+    const clear = (response.header?.('clear-site-data') ?? '').toLowerCase();
+    if (clear) {
+      const all = clear.includes('"*"');
+      const storage = all || clear.includes('"storage"');
+      await offline.clear({ cache: all || clear.includes('"cache"'), storage });
+      if (storage) {
+        try { globalThis.localStorage?.clear(); globalThis.sessionStorage?.clear(); } catch { /* none */ }
+      }
+    }
+    const { posts } = await offline.identify(identityOf(response));
+    const [waiting, held] = await Promise.all([offline.waiting(), offline.conflicts()]);
+    const changed = waiting !== state.waiting || held.length !== state.conflicts;
+    if (posts) set({ waiting, conflicts: held.length, notice: { text: `${posts === 1 ? 'A change' : `${posts} changes`} made offline by someone else signed in on this phone ${posts === 1 ? 'was' : 'were'} let go of.` } });
+    else if (changed) set({ waiting, conflicts: held.length });
+  }
+
+  async function online(url, response) {
+    if (!offline) return;
+    await observe(response).catch(() => {});
+    if (response.status < 400) offline.savePage(url, response.text, response.status).catch(() => {});
     if (state.offline) set({ offline: null });
     flushOffline();
   }
@@ -123,11 +150,20 @@ export function createApp(options = {}) {
   /** Sends the posts kept while offline (once the connection is back). */
   async function flushOffline() {
     if (!offline) return;
-    const { sent, refused, conflicted, left } = await offline.flush(async (kept) => {
-      // Sent only over the page as it was when the change was made: someone may have changed it since.
+    const me = await offline.identity();
+    const { sent, refused, conflicted, signedOut, left } = await offline.flush(async (kept) => {
+      // Sent only by whoever made it, and over the page as it was when the change was made:
+      // someone may have changed it since.
       let entries = kept.entries;
-      if (kept.baseline) {
-        const now = await request(kept.page);
+      const now = kept.page ? await request(kept.page) : null;
+      if (now) {
+        const who = identityOf(now);
+        // Nobody signed in: it waits until the person who made it signs in again.
+        if (now.status === 401 || (who === null && (kept.who ?? null) !== null)) return { signedOut: true };
+        // Someone else signed in: never sent as them.
+        if (who !== (kept.who ?? null) || (kept.who ?? null) !== me) return { someoneElse: true };
+      }
+      if (kept.baseline && now) {
         let form = null;
         if (now.status < 400) {
           const inert = document._inertDocument();
@@ -140,13 +176,18 @@ export function createApp(options = {}) {
         entries = check.entries;
       }
       const response = await post(kept.action, entries, kept.multipart, kept.origin);
+      if (response.status === 401) return { signedOut: true };
       return { status: response.status };
     });
+    if (signedOut) set({ waiting: left, notice: { text: `Sign in again to send ${left === 1 ? 'the change' : `the ${left} changes`} made offline.` } });
     if (!sent && !refused.length && !conflicted.length) return;
     const lines = [];
     if (sent) lines.push(`${sent === 1 ? 'A change' : `${sent} changes`} made offline ${sent === 1 ? 'was' : 'were'} saved.`);
     if (conflicted.length) lines.push(`${conflicted.length === 1 ? 'A change' : `${conflicted.length} changes`} made offline ${conflicted.length === 1 ? 'wasn’t' : 'weren’t'} sent: ${conflicted.length === 1 ? 'its page' : 'their pages'} changed since. Review ${conflicted.length === 1 ? 'it' : 'them'} before sending.`);
-    if (refused.length) lines.push(`${refused.length === 1 ? 'A change' : `${refused.length} changes`} made offline couldn’t be saved (the server refused ${refused.length === 1 ? 'it' : 'them'}).`);
+    const someoneElse = refused.filter((one) => one.someoneElse).length;
+    const turnedDown = refused.length - someoneElse;
+    if (someoneElse) lines.push(`${someoneElse === 1 ? 'A change' : `${someoneElse} changes`} made offline by someone else signed in on this phone ${someoneElse === 1 ? 'was' : 'were'} let go of.`);
+    if (turnedDown) lines.push(`${turnedDown === 1 ? 'A change' : `${turnedDown} changes`} made offline couldn’t be saved (the server refused ${turnedDown === 1 ? 'it' : 'them'}).`);
     set({ waiting: left, conflicts: (await offline.conflicts()).length, notice: { text: lines.join(' ') } });
   }
 

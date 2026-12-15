@@ -77,7 +77,7 @@ test('the outbox sends oldest first, stops while still offline, and lets go of w
   const tried = [];
   let up = false;
   const send = async (post) => { tried.push(post.action); if (!up) throw new TypeError('offline'); return { status: post.action === '/a/2' ? 422 : 303 }; };
-  assert.deepEqual(await offline.flush(send), { sent: 0, refused: [], conflicted: [], left: 3 });
+  assert.deepEqual(await offline.flush(send), { sent: 0, refused: [], conflicted: [], signedOut: false, left: 3 });
   up = true;
   const result = await offline.flush(send);
   assert.equal(result.sent, 2);
@@ -248,4 +248,103 @@ test('offline.never: what the app names (a payment) isn’t kept, and says it ne
   await act(async () => { byFunction.document.querySelectorAll('form')[2].querySelector('button').click(); await settle(); });
   await until(() => byFunction.state.status === 'error');
   assert.equal(byFunction.state.waiting, 0);
+});
+
+// ---- who's signed in: X-Zubra-Identity and Clear-Site-Data -----------------------------------------
+
+/** HQ's way: a signed-in page names its person (X-Zubra-Identity); signed out, a page is the sign-in (401). */
+function signedServer() {
+  const net = { up: true, who: 'u1', posts: [], title: 'Call Ann', clear: null };
+  const headers = (extra = {}) => ({ 'content-type': 'text/html', ...(net.who ? { 'x-zubra-identity': net.who } : {}), ...(net.clear ? { 'clear-site-data': net.clear } : {}), ...extra });
+  net.fetch = async (url, init = {}) => {
+    if (!net.up) throw new TypeError('Network request failed');
+    const { pathname } = new URL(url);
+    if (!net.who && pathname !== '/sign-in') {
+      const r = new Response('<form method="post" action="/sign-in"><input type="password" name="p"></form>', { status: 401, headers: headers() });
+      Object.defineProperty(r, 'url', { value: url });
+      return r;
+    }
+    if (init.method === 'POST') {
+      net.posts.push([net.who, pathname, String(init.body)]);
+      const r = new Response('<p>Saved</p>', { headers: headers() });
+      Object.defineProperty(r, 'url', { value: new URL('/tasks/7?saved', url).href });
+      return r;
+    }
+    const r = new Response(`<!doctype html><html><head></head><body><form method="post" action="/tasks/7"><input name="title" value="${net.title}"><button>Save</button></form></body></html>`, { headers: headers() });
+    Object.defineProperty(r, 'url', { value: url });
+    return r;
+  };
+  return net;
+}
+
+test('signing out lets go of the kept pages: nobody opens your pages offline after you', async () => {
+  const net = signedServer();
+  const app = createApp({ server: 'https://hq.example', fetch: net.fetch, offline: { store: memoryStore() } });
+  await act(async () => { await app.start(); });
+  await act(async () => { await app.navigate('/tasks/7'); await settle(); });
+  net.who = null; // signed out (on the web, or the session ended)
+  await act(async () => { await app.navigate('/tasks/7'); await settle(); }); // the sign-in page
+  net.up = false;
+  await act(async () => { await app.navigate('/tasks/7'); });
+  assert.equal(app.state.status, 'error', 'the page kept while signed in isn’t shown any more');
+});
+
+test('a change made offline waits while nobody is signed in, and goes once the same person is back', async () => {
+  const net = signedServer();
+  const app = createApp({ server: 'https://hq.example', fetch: net.fetch, offline: { store: memoryStore() } });
+  await act(async () => { await app.start(); });
+  await act(async () => { await app.navigate('/tasks/7'); await settle(); });
+  net.up = false;
+  app.document.querySelector('form').elements.find((e) => e.name === 'title').value = 'Call Ann at 3';
+  await act(async () => { app.document.querySelector('form button').click(); await settle(); });
+  await until(() => app.state.waiting === 1);
+  net.up = true;
+  net.who = null; // the session ended meanwhile
+  await act(async () => { await app.flushOffline(); });
+  assert.deepEqual(net.posts, []);
+  assert.equal(app.state.waiting, 1, 'kept, not refused');
+  assert.match(app.state.notice.text, /Sign in again to send the change made offline/);
+  net.who = 'u1'; // signed in again
+  await act(async () => { await app.navigate('/tasks/7'); await settle(); });
+  await until(() => net.posts.length === 1);
+  assert.deepEqual(net.posts[0].slice(0, 2), ['u1', '/tasks/7']);
+  await until(() => app.state.waiting === 0);
+});
+
+test('someone else signing in on the phone: a change made offline is never sent as them', async () => {
+  const net = signedServer();
+  const app = createApp({ server: 'https://hq.example', fetch: net.fetch, offline: { store: memoryStore() } });
+  await act(async () => { await app.start(); });
+  await act(async () => { await app.navigate('/tasks/7'); await settle(); });
+  net.up = false;
+  await act(async () => { app.document.querySelector('form button').click(); await settle(); });
+  await until(() => app.state.waiting === 1);
+  net.up = true;
+  net.who = 'u2';
+  await act(async () => { await app.navigate('/tasks/7'); await settle(); });
+  await act(async () => { await app.flushOffline(); });
+  assert.deepEqual(net.posts, [], 'nothing sent as u2');
+  assert.equal(app.state.waiting, 0);
+  assert.match(app.state.notice.text, /by someone else signed in on this phone was let go of/);
+});
+
+test('Clear-Site-Data from the server lets go of what it names', async () => {
+  const net = signedServer();
+  const app = createApp({ server: 'https://hq.example', fetch: net.fetch, offline: { store: memoryStore() } });
+  await act(async () => { await app.start(); });
+  await act(async () => { await app.navigate('/tasks/7'); await settle(); });
+  net.up = false;
+  await act(async () => { app.document.querySelector('form button').click(); await settle(); });
+  await until(() => app.state.waiting === 1);
+  localStorage.setItem('draft', 'x');
+  net.up = true;
+  net.title = 'changed'; // (so the flush holds it rather than sending it)
+  net.clear = '"cache", "storage"';
+  await act(async () => { await app.navigate('/'); await settle(); });
+  net.clear = null;
+  assert.equal(app.state.waiting, 0, 'the posts kept, let go of');
+  assert.equal(localStorage.getItem('draft'), null);
+  net.up = false;
+  await act(async () => { await app.navigate('/tasks/7'); });
+  assert.equal(app.state.status, 'error', 'and the pages');
 });
